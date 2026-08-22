@@ -46,7 +46,7 @@ def load_state(path: Path) -> BotState:
             last_fetch_ok_ts=raw.get("last_fetch_ok_ts"),
             last_blind_alert_ts=raw.get("last_blind_alert_ts"),
         )
-    except (json.JSONDecodeError, KeyError, TypeError, AttributeError, OSError) as exc:
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError, UnicodeDecodeError, OSError) as exc:
         log.error(
             "state file at %s is unreadable (%s). Starting FLAT on every symbol. "
             "The ledger is untouched.", path, exc,
