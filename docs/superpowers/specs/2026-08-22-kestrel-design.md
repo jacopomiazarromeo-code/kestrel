@@ -488,3 +488,55 @@ hidden.
 No login, no settings UI, no trade buttons, no "connect exchange" flow. The dashboard is a
 window, and a window is not a cockpit. Configuration stays in `config.toml`, where it can be
 diffed and versioned.
+
+
+---
+
+## 13. Starting it: the double-click and the boot
+
+Two separate mechanisms, deliberately. **The bot starts by itself and stays invisible. The
+dashboard opens only when asked.** Nothing steals focus at login.
+
+### 13.1 The LaunchAgent (automatic, silent)
+
+`~/Library/LaunchAgents/com.kestrel.bot.plist`, with `RunAtLoad` and `KeepAlive`, running
+`python3 -m kestrel run`. It starts at every login, restarts if the process dies, and never
+opens a window. Standard out and standard error are redirected into `logs/`.
+
+Being a LaunchAgent rather than a LaunchDaemon is correct here: it runs as the user, with the
+user's environment and network access, which is what a personal tool wants. A daemon would run
+before login as root and gains nothing.
+
+### 13.2 `Kestrel.command` (the double-click)
+
+A single executable script in the project root, with an alias on the Desktop. Its job is one
+sentence: **make the dashboard appear, and say clearly why if it cannot.**
+
+What it does, in order:
+
+1. **Is the server answering?** `curl` the loopback API with a 2-second timeout. If yes, skip to
+   step 4. Everything below is the not-running path.
+2. **Is the LaunchAgent installed?** If the plist is missing, write it and `launchctl bootstrap`
+   it. This makes the first double-click also perform the one-time install, so there is no
+   separate setup script to forget about.
+3. **Start it and wait.** `launchctl kickstart` the job, then poll the API for up to 10 seconds.
+   Polling for readiness rather than sleeping a fixed number of seconds means the browser never
+   opens on a page that is not being served yet.
+4. **Open the browser** at `http://127.0.0.1:8765`.
+5. **Close its own Terminal window** via AppleScript, so a double-click leaves no debris. The
+   window is closed only on the success path.
+
+**On failure the window stays open** and prints what went wrong plus the last 20 lines of the
+log. A launcher that silently vanishes when it fails is worse than no launcher, because it
+teaches you to distrust the double-click. The specific failure it must name well is a missing
+or malformed `.env`, since that is the one thing the user has to supply by hand.
+
+The script is `chmod +x` and uses `set -euo pipefail`. It reads the port from `config.toml`
+rather than hardcoding 8765 in a second place.
+
+### 13.3 Uninstalling
+
+`python -m kestrel uninstall` unloads and removes the LaunchAgent and says what it removed. It
+leaves `state.json`, `ledger.jsonl`, and the logs alone, because the paper record is the part
+worth keeping and deleting a user's history without asking is not a thing an uninstaller should
+do. It prints the paths so they can be removed by hand.
