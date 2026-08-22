@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel</title>
+<style>
+:root{
+  --bg:#0F172A; --fg:#F8FAFC; --muted:#94A3B8; --dim:#64748B;
+  --accent:#F59E0B; --bull:#26A69A; --bear:#EF5350;
+  --line:#334155; --line-soft:#1E293B;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--mono);
+  font-size:13px; line-height:1.5; font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1400px;margin:0 auto;padding:0 var(--s5)}
+
+/* ---- header ---- */
+header{display:flex;align-items:baseline;justify-content:space-between;
+  padding:var(--s5) 0 var(--s4); gap:var(--s4); flex-wrap:wrap}
+.mark{font-size:15px;font-weight:700;letter-spacing:.34em;text-transform:uppercase}
+.status{color:var(--muted);font-size:11.5px;letter-spacing:.04em}
+.status b{color:var(--fg);font-weight:500}
+
+/* ---- the state line: the signature ---- */
+.stateline{position:relative;height:2px;background:var(--line-soft);overflow:hidden}
+.stateline::after{
+  content:"";position:absolute;inset:0;width:22%;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  opacity:0;
+}
+.stateline[data-live="1"]::after{opacity:.85;animation:sweep 7s cubic-bezier(.4,0,.6,1) infinite}
+@keyframes sweep{0%{transform:translateX(-120%)}100%{transform:translateX(560%)}}
+@media (prefers-reduced-motion:reduce){
+  .stateline[data-live="1"]::after{animation:none;opacity:1;width:100%;
+    background:var(--accent)}
+}
+
+/* ---- lanes ---- */
+.lane{display:grid;grid-template-columns:212px 1fr;gap:var(--s6);
+  padding:var(--s5) 0;border-bottom:1px solid var(--line-soft)}
+.readout{display:flex;flex-direction:column;gap:var(--s2)}
+.sym{font-size:11.5px;letter-spacing:.18em;color:var(--muted)}
+.action{display:flex;align-items:center;gap:var(--s2);font-size:19px;
+  font-weight:700;letter-spacing:.02em}
+.action[data-in="1"]{color:var(--accent)}
+.action[data-in="0"]{color:var(--muted)}
+.glyph{font-size:13px;line-height:1}
+.price{font-size:25px;font-weight:500;letter-spacing:-.02em;margin-top:var(--s1)}
+.chg{font-size:12.5px}
+.chg[data-up="1"]{color:var(--bull)} .chg[data-up="0"]{color:var(--bear)}
+.meta{color:var(--dim);font-size:11.5px;margin-top:var(--s2);
+  display:flex;flex-direction:column;gap:3px}
+.meta span b{color:var(--muted);font-weight:400}
+
+/* confidence: tick meter, no filled track */
+.conf{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s2)}
+.ticks{display:flex;gap:2px}
+.tick{width:7px;height:12px;background:var(--line)}
+.tick.on{background:var(--accent)}
+.conf .n{color:var(--muted);font-size:11.5px}
+
+.chart{min-width:0}
+svg{display:block;width:100%;height:auto}
+
+/* ---- ledger ---- */
+.ledger{padding:var(--s5) 0 var(--s6)}
+.lhead{display:flex;align-items:baseline;gap:var(--s5);flex-wrap:wrap;
+  margin-bottom:var(--s4)}
+.ltitle{font-size:11.5px;letter-spacing:.18em;color:var(--muted)}
+.pnl{font-size:23px;font-weight:600;color:var(--bull);letter-spacing:-.02em}
+.lstats{color:var(--dim);font-size:11.5px}
+.lstats b{color:var(--muted);font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--dim);font-weight:400;font-size:10.5px;
+  letter-spacing:.14em;padding:0 var(--s3) var(--s2) 0;
+  border-bottom:1px solid var(--line-soft)}
+td{padding:7px var(--s3) 7px 0;color:var(--muted)}
+tbody tr+tr td{border-top:1px solid #172033}
+td.n{color:var(--fg)}
+td.res[data-w="1"]{color:var(--bull)} td.res[data-w="0"]{color:var(--bear)}
+.note{color:var(--dim);font-size:11px;margin-top:var(--s4);max-width:70ch}
+
+@media (max-width:900px){
+  .lane{grid-template-columns:1fr;gap:var(--s4)}
+  .wrap{padding:0 var(--s4)}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark">Kestrel</div>
+    <div class="status">watching · last check <b>14:02:15 ET</b></div>
+  </header>
+</div>
+<div class="stateline" data-live="1"></div>
+<div class="wrap">
+  <div id="lanes"></div>
+
+  <section class="ledger">
+    <div class="lhead">
+      <span class="ltitle">Paper ledger</span>
+      <span class="pnl">+3.4%</span>
+      <span class="lstats"><b>6</b> trades · <b>4</b> green <b>2</b> red · since 22 Aug</span>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Symbol</th><th>Action</th><th>Price</th><th>Conf</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>22 Aug 09:00</td><td>BTC/USD</td><td class="n">▲ BUY</td><td class="n">$62,880</td><td>80</td><td class="res" data-w="1">open</td></tr>
+        <tr><td>21 Aug 17:00</td><td>ETH/USD</td><td class="n">▼ SELL</td><td class="n">$3,268</td><td>44</td><td class="res" data-w="0">-1.2%</td></tr>
+        <tr><td>20 Aug 05:00</td><td>ETH/USD</td><td class="n">▲ BUY</td><td class="n">$3,308</td><td>72</td><td class="res" data-w="0">closed</td></tr>
+        <tr><td>18 Aug 21:00</td><td>BTC/USD</td><td class="n">▼ SELL</td><td class="n">$61,440</td><td>38</td><td class="res" data-w="1">+4.6%</td></tr>
+        <tr><td>15 Aug 13:00</td><td>BTC/USD</td><td class="n">▲ BUY</td><td class="n">$58,720</td><td>85</td><td class="res" data-w="1">closed</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Hypothetical. These are the trades the rules would have taken, at closing
+      prices, with no fees and no slippage. Real results would be worse.</p>
+  </section>
+</div>
+
+<script>
+// deterministic pseudo-market so the mockup looks the same every time
+function lcg(seed){return function(){seed=(seed*1664525+1013904223)%4294967296;return seed/4294967296}}
+function series(seed,start,drift,vol,n){
+  const r=lcg(seed),out=[];let p=start;
+  for(let i=0;i<n;i++){
+    const o=p, d=(r()-0.5)*vol*p + drift*p;
+    const c=o+d, hi=Math.max(o,c)+r()*vol*p*0.5, lo=Math.min(o,c)-r()*vol*p*0.5;
+    out.push({o,h:hi,l:lo,c}); p=c;
+  }
+  return out;
+}
+function ema(vals,per){
+  const k=2/(per+1),out=[];let e=vals.slice(0,per).reduce((a,b)=>a+b,0)/per;
+  for(let i=0;i<vals.length;i++){ if(i<per-1){out.push(null);continue}
+    if(i===per-1){out.push(e);continue} e=vals[i]*k+e*(1-k); out.push(e);}
+  return out;
+}
+
+function chart(d,{regime,stop,markers}){
+  const W=980,H=270,PL=6,PR=64,PT=14,PB=22;
+  const iw=W-PL-PR, ih=H-PT-PB;
+  const lo=Math.min(...d.map(c=>c.l)), hi=Math.max(...d.map(c=>c.h));
+  const pad=(hi-lo)*0.08, LO=lo-pad, HI=hi+pad;
+  const x=i=>PL+(i+0.5)*(iw/d.length);
+  const y=v=>PT+ih-((v-LO)/(HI-LO))*ih;
+  const cw=Math.max(1.6,(iw/d.length)*0.58);
+  const closes=d.map(c=>c.c), e20=ema(closes,20), e50=ema(closes,50);
+  let s='';
+
+  // regime band
+  const tint={BULL:'#26A69A',BEAR:'#EF5350',NEUTRAL:null}[regime];
+  if(tint) s+=`<rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="${tint}" opacity="0.055"/>`;
+
+  // gridlines + right-hand price labels
+  for(let g=0;g<=3;g++){
+    const v=LO+(HI-LO)*g/3, yy=y(v);
+    s+=`<line x1="${PL}" y1="${yy.toFixed(1)}" x2="${PL+iw}" y2="${yy.toFixed(1)}" stroke="#1E293B" stroke-width="1"/>`;
+    s+=`<text x="${PL+iw+8}" y="${(yy+3.5).toFixed(1)}" fill="#64748B" font-size="10" font-family="ui-monospace,monospace">${v>2000?Math.round(v).toLocaleString('en-US'):v.toFixed(0)}</text>`;
+  }
+
+  // candles: filled = bullish, hollow = bearish (works without colour)
+  d.forEach((c,i)=>{
+    const up=c.c>=c.o, col=up?'#26A69A':'#EF5350', X=x(i);
+    s+=`<line x1="${X.toFixed(1)}" y1="${y(c.h).toFixed(1)}" x2="${X.toFixed(1)}" y2="${y(c.l).toFixed(1)}" stroke="${col}" stroke-width="1"/>`;
+    const top=y(Math.max(c.o,c.c)), h=Math.max(1,Math.abs(y(c.o)-y(c.c)));
+    s+= up
+      ? `<rect x="${(X-cw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}"/>`
+      : `<rect x="${(X-cw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.1"/>`;
+  });
+
+  // EMAs: solid vs dashed, so they read without colour
+  const path=(arr)=>arr.map((v,i)=>v==null?null:`${i===arr.findIndex(z=>z!=null)?'M':'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).filter(Boolean).join(' ');
+  s+=`<path d="${path(e20)}" fill="none" stroke="#F8FAFC" stroke-width="1.5" opacity="0.75"/>`;
+  s+=`<path d="${path(e50)}" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.75"/>`;
+
+  // trailing stop
+  if(stop!=null){
+    s+=`<line x1="${PL}" y1="${y(stop).toFixed(1)}" x2="${PL+iw}" y2="${y(stop).toFixed(1)}" stroke="#F59E0B" stroke-width="1" stroke-dasharray="2 4" opacity="0.7"/>`;
+    s+=`<text x="${PL+iw+8}" y="${(y(stop)+3.5).toFixed(1)}" fill="#F59E0B" font-size="10" font-family="ui-monospace,monospace" opacity="0.9">stop</text>`;
+  }
+
+  // signal markers
+  (markers||[]).forEach(m=>{
+    const X=x(m.i), Y=y(d[m.i].l)+14;
+    s+=`<text x="${X.toFixed(1)}" y="${Y.toFixed(1)}" fill="#F59E0B" font-size="10" text-anchor="middle">${m.t==='BUY'?'▲':'▼'}</text>`;
+  });
+
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${regime} regime, 7 days of hourly candles with EMA overlays">${s}</svg>`;
+}
+
+const coins=[
+  {sym:'BTC/USD',action:'LONG',glyph:'▲',inpos:1,price:'$64,120.40',chg:'+2.14%',up:1,
+   regime:'BULL',stopTxt:'$61,940',conf:80,
+   d:series(7,58200,0.0011,0.011,168), stopFrac:0.965, markers:[{i:96,t:'BUY'}]},
+  {sym:'ETH/USD',action:'STAY OUT',glyph:'○',inpos:0,price:'$3,240.11',chg:'-0.42%',up:0,
+   regime:'NEUTRAL',stopTxt:null,conf:35,
+   d:series(23,3310,-0.0002,0.013,168), stopFrac:null, markers:[]},
+];
+
+document.getElementById('lanes').innerHTML=coins.map(c=>{
+  const lows=c.d.map(k=>k.l), stop=c.stopFrac?Math.min(...lows)+(Math.max(...c.d.map(k=>k.h))-Math.min(...lows))*0.30:null;
+  const ticks=Array.from({length:10},(_,i)=>`<span class="tick${i<Math.round(c.conf/10)?' on':''}"></span>`).join('');
+  return `<div class="lane">
+    <div class="readout">
+      <div class="sym">${c.sym}</div>
+      <div class="action" data-in="${c.inpos}" aria-live="polite">
+        <span class="glyph" aria-hidden="true">${c.glyph}</span>${c.action}</div>
+      <div class="price">${c.price}</div>
+      <div class="chg" data-up="${c.up}">${c.chg} 24h</div>
+      <div class="meta">
+        <span>regime <b>${c.regime}</b></span>
+        ${c.stopTxt?`<span>stop <b>${c.stopTxt}</b></span>`:'<span>no position</span>'}
+      </div>
+      <div class="conf"><span class="ticks">${ticks}</span><span class="n">${c.conf}</span></div>
+    </div>
+    <div class="chart">${chart(c.d,{regime:c.regime,stop:stop,markers:c.markers})}</div>
+  </div>`;
+}).join('');
+</script>
+</body>
+</html>
