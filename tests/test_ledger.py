@@ -70,3 +70,26 @@ def test_hold_and_stay_out_entries_are_ignored_by_the_summary():
     s = summarise(rows)
     assert s.trades == 1
     assert s.total_pct == pytest.approx(10.0)
+
+def test_read_skips_a_line_that_is_valid_json_but_not_an_object(tmp_path):
+    p = tmp_path / "ledger.jsonl"
+    append_entry(p, entry(1, "BTC/USD", "BUY", 100.0))
+    with open(p, "a") as h:
+        h.write("null\n")
+    with open(p, "a") as h:
+        h.write("[1, 2]\n")
+    append_entry(p, entry(4, "BTC/USD", "SELL", 110.0))
+    rows = read_entries(p)
+    assert len(rows) == 2
+    assert rows[0]["action"] == "BUY"
+    assert rows[1]["action"] == "SELL"
+
+def test_summary_survives_a_null_line_in_the_file(tmp_path):
+    p = tmp_path / "ledger.jsonl"
+    append_entry(p, entry(1, "BTC/USD", "BUY", 100.0))
+    with open(p, "a") as h:
+        h.write("null\n")
+    append_entry(p, entry(3, "BTC/USD", "SELL", 110.0))
+    s = summarise(read_entries(p))
+    assert s.trades == 1
+    assert s.total_pct == pytest.approx(10.0)

@@ -38,7 +38,11 @@ def read_entries(path: Path) -> list[dict]:
         if not line:
             continue
         try:
-            rows.append(json.loads(line))
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                rows.append(obj)
+            else:
+                log.warning("ledger line %d is not a JSON object, skipping it", number)
         except json.JSONDecodeError:
             log.warning("ledger line %d is not valid JSON, skipping it", number)
     return rows
