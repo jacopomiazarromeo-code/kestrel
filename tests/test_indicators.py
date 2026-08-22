@@ -52,3 +52,17 @@ def test_atr_uses_true_range_across_gaps():
     out = atr(highs, lows, closes, 2)
     assert out[2] is not None
     assert out[2] > 1.0
+
+def test_all_three_reject_a_period_below_one():
+    """All three indicator functions must reject period < 1 with a clean ValueError."""
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        ema([1.0, 2.0, 3.0], 0)
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        rsi([1.0, 2.0, 3.0], 0)
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        atr([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 0)
+
+def test_atr_rejects_mismatched_input_lengths():
+    """ATR must reject when highs, lows and closes have different lengths."""
+    with pytest.raises(ValueError, match="highs, lows and closes must be the same length"):
+        atr([1.0, 2.0], [1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 1)

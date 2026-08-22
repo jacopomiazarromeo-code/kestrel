@@ -64,6 +64,8 @@ def atr(
     True range accounts for gaps: it is the widest of the current bar's range and
     the distance from the previous close to either extreme.
     """
+    if period < 1:
+        raise ValueError("period must be at least 1")
     if not len(highs) == len(lows) == len(closes):
         raise ValueError("highs, lows and closes must be the same length")
     if len(closes) < period + 1:
