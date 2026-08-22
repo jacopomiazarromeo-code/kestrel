@@ -61,6 +61,34 @@ def test_no_buy_inside_dead_chop():
     assert d.action == "STAY_OUT"
     assert any("chop" in r for r in d.reasons)
 
+def test_no_buy_when_rsi_is_above_the_ceiling():
+    # A gentle decline (step 0.5 over 30 candles) followed by a sharp 2-candle rally
+    # (step 3) still puts the fresh EMA cross on the last closed candle, same idea as
+    # test_buy_when_bull_and_crossing_up, but the sharper rally this time pushes
+    # RSI(5) to just above the 75 ceiling instead of comfortably under it. That isolates
+    # the RSI guard: crossed_up is true and ATR is well clear of the chop floor, so RSI
+    # is the only thing standing between this candle and a BUY.
+    closes = [100 - i * 0.5 for i in range(30)]
+    closes += [closes[-1] + 3 * (i + 1) for i in range(2)]
+    d = decide(candles(closes), RISING, Position.flat(), CFG)
+    assert d.action == "STAY_OUT"
+    assert d.rsi_value > CFG.rsi_max_entry
+    assert any("RSI" in r for r in d.reasons)
+
+def test_no_buy_without_a_cross_up_on_the_last_candle():
+    # A decline (step 1 over 20 candles) followed by a long, gentle 6-candle rally
+    # (step 0.5). The rally is long enough that ema_fast(3) crossed above ema_slow(6)
+    # several candles ago and has stayed there, so there is no fresh cross on the last
+    # closed candle even though the trend is still up. RSI(5) stays around 58, well
+    # under the ceiling, and ATR is well clear of the chop floor, so the missing cross
+    # is the only thing standing between this candle and a BUY. This is the "already in
+    # an uptrend, missed the entry" case.
+    closes = [100 - i for i in range(20)]
+    closes += [closes[-1] + 0.5 * (i + 1) for i in range(6)]
+    d = decide(candles(closes), RISING, Position.flat(), CFG)
+    assert d.action == "STAY_OUT"
+    assert any("cross" in r for r in d.reasons)
+
 def test_hold_ratchets_the_stop_upward_only():
     held = Position(state="LONG", entry_price=100.0, stop_price=95.0)
     d = decide(RISING, RISING, held, CFG)
