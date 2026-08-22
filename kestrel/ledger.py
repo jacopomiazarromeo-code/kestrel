@@ -1,0 +1,68 @@
+"""The paper ledger: an append-only record of every signal, and the arithmetic
+that turns closed round-trips into a hypothetical return.
+
+Hypothetical is the operative word. No fees, no slippage, closing prices only.
+Real results would be worse, and every message that quotes these numbers says so.
+"""
+from __future__ import annotations
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Summary:
+    total_pct: float
+    trades: int
+    wins: int
+    losses: int
+    open_symbols: list[str]
+
+
+def append_entry(path: Path, entry: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as handle:
+        handle.write(json.dumps(entry) + "\n")
+        handle.flush()
+
+
+def read_entries(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    rows: list[dict] = []
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            log.warning("ledger line %d is not valid JSON, skipping it", number)
+    return rows
+
+
+def summarise(entries: list[dict]) -> Summary:
+    open_entry: dict[str, float] = {}
+    returns: list[float] = []
+
+    for row in entries:
+        action = row.get("action")
+        symbol = row.get("symbol")
+        price = row.get("price")
+        if action == "BUY":
+            open_entry[symbol] = price
+        elif action == "SELL" and symbol in open_entry:
+            bought = open_entry.pop(symbol)
+            if bought:
+                returns.append((price - bought) / bought * 100.0)
+
+    return Summary(
+        total_pct=round(sum(returns), 2),
+        trades=len(returns),
+        wins=sum(1 for r in returns if r > 0),
+        losses=sum(1 for r in returns if r <= 0),
+        open_symbols=sorted(open_entry),
+    )
