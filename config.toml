@@ -1,0 +1,28 @@
+[market]
+exchange = "kraken"
+fallback_exchange = "bitstamp"
+symbols = ["BTC/USD", "ETH/USD"]
+
+[schedule]
+timezone = "America/New_York"
+report_hours = [8, 14, 20, 2]
+silent_hours = [2]
+tick_minutes = 15
+
+[strategy]
+regime_timeframe = "4h"
+regime_fast = 50
+regime_slow = 200
+entry_timeframe = "1h"
+entry_fast = 20
+entry_slow = 50
+rsi_period = 14
+rsi_max_entry = 75.0
+atr_period = 14
+atr_stop_mult = 1.5
+min_atr_pct = 0.25
+
+[alerts]
+change_cooldown_minutes = 60
+blind_alert_after_hours = 2
+port = 8765
