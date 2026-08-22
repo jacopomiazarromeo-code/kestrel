@@ -37,13 +37,21 @@ by hand, on their own judgement. The output is an indicator reading, not financi
 |---|---|
 | Symbols | `BTC/USD`, `ETH/USD` |
 | Source | `ccxt` → Kraken public OHLCV (no API key, no account) |
-| Fallback | Coinbase public OHLCV, used automatically when Kraken fails twice in a row |
+| Fallback | Bitstamp public OHLCV, used automatically when Kraken fails twice in a row |
 | Timeframes | `1h` (last 500 candles) and `4h` (last 300 candles) |
 | Candle policy | Only **closed** candles feed decisions. The in-progress candle is discarded. |
 
 Kraken is the primary because it is reliable from both the US and the EU and imposes no
 key requirement on public market data. Fetch failures are retried with exponential backoff
 (2s, 8s, 30s) before falling back.
+
+**The fallback must support every timeframe the strategy uses, and this is checked at
+startup rather than discovered during an outage.** Coinbase was the original choice and is
+wrong: its granularities are 1m, 5m, 15m, 30m, 1h, 2h, 6h and 1d, with **no 4h**, so it
+could serve the entry engine but never the regime filter. A fallback that silently cannot
+answer half the strategy is worse than no fallback, because it only fails at the moment it
+is finally needed. Bitstamp serves both 1h and 4h on BTC/USD and ETH/USD and was verified
+against the live API before this was written.
 
 ---
 
