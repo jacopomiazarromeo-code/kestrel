@@ -205,7 +205,12 @@ mistaken for "nothing is happening".
     chart.py        two-panel PNG renderer
     notifier.py     Telegram sendMessage / sendPhoto, retry queue
     scheduler.py    tick clock, report slots, missed-slot catch-up, DST
+    server.py       loopback-only HTTP: serves web/ and the read-only JSON API
     runner.py       wires the above together; the only module that knows about all of them
+  web/
+    index.html      the whole dashboard, one page
+    kestrel.css     tokens and layout
+    kestrel.js      fetch, render, inline-SVG chart drawing
   tests/
   logs/
   config.toml
@@ -306,6 +311,7 @@ user waits weeks to find out live.
 | `test_state.py` | Atomic write, corrupt-file recovery |
 | `test_scheduler.py` | Slot detection, missed-slot catch-up, DST boundaries |
 | `test_notifier.py` | Message formatting, caption length limit, retry queue |
+| `test_server.py` | API payload shape, loopback-only binding, 404 on unknown paths |
 
 No test touches the network or the real Telegram API. `market.py` and `notifier.py` are mocked
 at their boundaries. Indicators and signals need no mocking at all — that is the point of
@@ -324,3 +330,161 @@ keeping them pure.
 - **Free public data can be wrong or absent.** Hence the fallback exchange and the health alert.
 - **This is not financial advice.** Kestrel reports arithmetic on public prices. Position
   sizing, whether to act at all, and every consequence of acting belong to the user.
+
+
+---
+
+## 12. The dashboard
+
+Telegram answers "what now?" on the phone. The dashboard answers "do I believe it?" at the
+desk: the same state, plus the history and the paper record behind it. It is served by the
+already-running bot process, so there is nothing extra to start.
+
+### 12.1 Design read
+
+A single-user local operator console, read by the person who owns it, in glances, while doing
+something else. Instrument-readout language: native CSS, system monospace, one amber accent.
+Dials: variance 5 (disciplined, not artsy), motion 2 (near-static), density 8 (cockpit).
+
+### 12.2 The thesis, and the one risk
+
+Every crypto dashboard on earth screams: neon, glow, tickers, everything urgent. But Kestrel's
+entire discipline is **waiting** — the regime filter exists to keep it out of the market most of
+the time. So the interface commits to the opposite of the genre: **stillness is the resting
+state, and the page should look like it is waiting.** Amber appears only when there is something
+to act on. If everything is calm, the page is nearly monochrome, and that is information.
+
+**The signature is the state line**: one full-width hairline under the header, the falcon's
+altitude line. When both symbols are FLAT it sits still and dim. When a position is open it
+carries a single slow travelling highlight, the only ambient motion anywhere on the page. It
+encodes real state, readable from across the room, and under `prefers-reduced-motion` it
+becomes a static amber line that says the same thing without moving.
+
+**The risk being taken:** a trading dashboard whose loudest visual state is *inactivity*. If
+Kestrel is doing its job, this page is boring most of the time. That is the point, and it is why
+the design does not decorate the quiet.
+
+### 12.3 Layout
+
+Two full-width **lanes**, one per symbol, separated by hairlines. Not cards: at this density,
+card chrome is noise, and the chart wants the width.
+
+```
+KESTREL                                    watching · last check 14:02:15 ET
+════════════════════════════════════════════════════════════ state line
+ BTC/USD                 ┌──────────────────────────────────────────────┐
+ ▲ LONG                  │  candles · EMA20 · EMA50 · regime · markers  │
+ $64,120.40              │                                     stop ┄┄┄ │
+ +2.14% 24h              └──────────────────────────────────────────────┘
+ stop $61,940 · conf 80
+─────────────────────────────────────────────────────────────
+ ETH/USD                 ┌──────────────────────────────────────────────┐
+ ○ STAY OUT              │  candles · EMA20 · EMA50 · regime            │
+ $3,240.11               │                                              │
+ -0.42% 24h              └──────────────────────────────────────────────┘
+ conf 35
+─────────────────────────────────────────────────────────────
+ PAPER LEDGER   +3.4%   6 trades   4 green   2 red      equity ∿∿∿∿∿
+ signal history: time · symbol · action · price · confidence · result
+```
+
+Below 900px the lane collapses to a single column, readout above chart. Content is capped at
+1400px and centred.
+
+### 12.4 Colour
+
+Locked tokens, all verified rather than eyeballed:
+
+| Role | Hex | Contrast on `#0F172A` |
+|---|---|---|
+| Background | `#0F172A` | surface |
+| Foreground | `#F8FAFC` | 17.06:1 |
+| Muted text | `#94A3B8` | 6.96:1 |
+| Accent (action, in-position) | `#F59E0B` | 8.31:1 |
+| Bullish candle | `#26A69A` | 5.95:1 |
+| Bearish candle | `#EF5350` | 5.12:1 |
+| Hairline / border | `#334155` | structural |
+
+Every text pair clears WCAG AA for body text. The bull/bear pair passes the full categorical
+validation including colourblind separation (deutan ΔE 11.6, tritan 35.4, both above the ΔE 8
+target). **One accent only** — amber. There is no second accent anywhere on the page.
+
+Colour never carries meaning alone: bullish candles are **filled**, bearish are **hollow**, so
+the chart survives both colourblindness and a black-and-white screenshot. Every action shows a
+glyph plus the word (`▲ LONG`, `○ STAY OUT`), never a coloured dot on its own.
+
+### 12.5 Type
+
+**One family, two roles**: the system monospace stack (`ui-monospace, "SF Mono", Menlo,
+monospace`). On this Mac that resolves to SF Mono, which is excellent, has genuine tabular
+figures, loads in zero milliseconds, and works with the network unplugged.
+
+That last part is a requirement, not a bonus: a webfont means a CDN, and a bot dashboard that
+needs the internet to render its own fonts is broken by design. Hierarchy comes from size,
+weight and spacing rather than from a second family, which suits a page that is entirely
+numbers. Tabular figures mean prices do not jitter sideways as digits change.
+
+The recommended pairing from the design database was Orbitron for display. Rejected: it is the
+cyberpunk-crypto cliché that the same database lists under anti-patterns, and it is poor at the
+small sizes that carry most of this page.
+
+### 12.6 The chart
+
+Hand-drawn inline SVG, no library, no CDN. At 168 candles this is well inside SVG's comfortable
+range, and generating it directly means the styling matches the page exactly.
+
+Per lane: candlesticks (filled bullish, hollow bearish), EMA-20 and EMA-50 as 2px lines
+distinguished by solid vs dashed so they read without colour, the regime as a low-contrast
+background band, ▲/▼ markers where past signals fired, and a dashed horizontal stop line when
+LONG. Grid and axes are deliberately recessive. A crosshair with a tooltip gives exact OHLC on
+hover, and the tooltip is keyboard reachable via arrow keys.
+
+**One y-axis, always.** Price and volume are never overlaid on two scales.
+
+Every chart has a **table view toggle** exposing the same OHLC data as a sortable table, which
+is what makes the chart accessible rather than decorative.
+
+### 12.7 States
+
+- **Loading** — skeleton lanes matching the final geometry, never a spinner, never an empty axis frame.
+- **Empty** — before any signal exists: "No signals yet. Kestrel has been watching for 3 hours."
+  It states the situation and the elapsed time rather than showing a blank panel.
+- **Stale** — if the bot has not fetched successfully in over 2 hours, a banner says so and the
+  numbers are dimmed, so old data can never be mistaken for current data.
+- **Error** — if the API is unreachable, the page says the bot is not running and gives the
+  command to start it.
+
+### 12.8 Copy rules
+
+Visible strings are plain and functional. No marketing voice, no cute labels, no version stamps,
+no scroll cues, no decorative separators. **Zero em-dash characters in anything the page
+renders** — a regular hyphen or a restructured sentence instead. Errors state the cause and the
+fix; empty states state the situation and what happens next.
+
+### 12.9 Motion
+
+Two animations, both justified, and nothing else:
+
+1. The state-line highlight, which encodes in-position vs waiting.
+2. A 150ms crossfade when a number changes, which tells the eye something updated.
+
+Both collapse under `prefers-reduced-motion`. There is no scroll animation, no parallax, no
+decorative pulse.
+
+### 12.10 Serving it
+
+`server.py` uses only the standard library and binds to **`127.0.0.1:8765`, never `0.0.0.0`** —
+this page shows positions and history, and it has no login because it is not reachable off the
+machine. Binding it to a public interface would be the single worst change anyone could make to
+this project, so the bind address is hardcoded rather than configurable.
+
+The API is read-only: `GET /api/state`, `/api/candles?symbol=`, `/api/ledger`. No endpoint
+mutates anything, so the dashboard cannot break the bot. Unknown paths return 404 and no
+directory listing is served. The page polls every 15 seconds and pauses polling when the tab is
+hidden.
+
+### 12.11 What it deliberately is not
+
+No login, no settings UI, no trade buttons, no "connect exchange" flow. The dashboard is a
+window, and a window is not a cockpit. Configuration stays in `config.toml`, where it can be
+diffed and versioned.
