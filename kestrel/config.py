@@ -78,6 +78,14 @@ def _section(data: dict, name: str) -> dict:
     return data[name]
 
 
+def _build(cls, data: dict, name: str):
+    """Build a dataclass from a config section, converting TypeError to ConfigError."""
+    try:
+        return cls(**data)
+    except TypeError as exc:
+        raise ConfigError(f"config.toml section [{name}] has missing or unexpected keys: {exc}") from exc
+
+
 def load_config(root: Path) -> Config:
     toml_path = root / "config.toml"
     if not toml_path.exists():
@@ -96,7 +104,7 @@ def load_config(root: Path) -> Config:
             f"schedule.timezone is missing or unknown: {s.get('timezone')!r}"
         ) from exc
 
-    strategy = StrategyCfg(**st)
+    strategy = _build(StrategyCfg, st, "strategy")
     if strategy.regime_fast >= strategy.regime_slow:
         raise ConfigError("strategy.regime_fast must be smaller than strategy.regime_slow")
     if strategy.entry_fast >= strategy.entry_slow:
@@ -117,10 +125,10 @@ def load_config(root: Path) -> Config:
         )
 
     return Config(
-        market=MarketCfg(**m),
-        schedule=ScheduleCfg(**s),
+        market=_build(MarketCfg, m, "market"),
+        schedule=_build(ScheduleCfg, s, "schedule"),
         strategy=strategy,
-        alerts=AlertsCfg(**a),
+        alerts=_build(AlertsCfg, a, "alerts"),
         telegram_token=token,
         telegram_chat_id=chat_id,
         root=root,

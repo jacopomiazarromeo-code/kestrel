@@ -57,3 +57,20 @@ def test_fast_period_must_be_below_slow(tmp_path):
     write(tmp_path, GOOD.replace("regime_fast = 50", "regime_fast = 500"))
     with pytest.raises(ConfigError, match="regime_fast"):
         load_config(tmp_path)
+
+def test_missing_required_strategy_key_fails_loud(tmp_path):
+    bad_toml = GOOD.replace("rsi_max_entry = 75.0\n", "")
+    write(tmp_path, bad_toml)
+    with pytest.raises(ConfigError, match="strategy"):
+        load_config(tmp_path)
+
+def test_extra_key_in_section_fails_loud(tmp_path):
+    bad_toml = GOOD.replace("[market]\n", "[market]\nextra_field = \"unexpected\"\n")
+    write(tmp_path, bad_toml)
+    with pytest.raises(ConfigError, match="market"):
+        load_config(tmp_path)
+
+def test_entry_fast_must_be_below_slow(tmp_path):
+    write(tmp_path, GOOD.replace("entry_fast = 20", "entry_fast = 500"))
+    with pytest.raises(ConfigError, match="entry_fast"):
+        load_config(tmp_path)
