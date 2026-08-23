@@ -1,6 +1,6 @@
 import pytest
 from kestrel.config import StrategyCfg
-from kestrel.backtest import MIN_HISTORY, replay, _closed_4h_candles
+from kestrel.backtest import MIN_HISTORY, replay, _closed_4h_candles, _compound
 from kestrel.signals import Candle
 
 CFG = StrategyCfg("4h", 5, 10, "1h", 3, 6, 5, 75.0, 5, 1.5, 0.25)
@@ -91,3 +91,60 @@ def test_drawdown_is_negative_when_a_trade_loses():
 def test_too_little_history_raises():
     with pytest.raises(ValueError):
         replay(candles([100, 101, 102]), candles([100, 101, 102]), CFG)
+
+def test_compounding_is_not_the_arithmetic_sum_of_the_trade_returns():
+    """buy_and_hold_pct is a single point-to-point move, which is compounded by
+    definition. Summing per-trade percentages is a different measure that drifts
+    further from it with every trade, so printing the two as a comparison would
+    compare two different experiments."""
+    total, drawdown = _compound([50.0, 50.0])
+    assert total == pytest.approx(125.0)      # not 100.0
+    assert drawdown == pytest.approx(0.0)
+
+def test_a_round_trip_of_plus_fifty_then_minus_fifty_loses_a_quarter():
+    total, drawdown = _compound([50.0, -50.0])
+    assert total == pytest.approx(-25.0)      # not 0.0
+    # Drawdown is measured off the equity peak, in the same compounded units.
+    assert drawdown == pytest.approx(-50.0)
+
+def test_a_position_still_open_at_the_end_is_marked_to_market(tmp_path):
+    """Dropping it let a replay that bought the bottom and rode the whole rally
+    report zero trades and zero return beside a buy and hold of +216%."""
+    decline = [150 - i for i in range(65)]
+    rally = [decline[-1] + i for i in range(1, 200)]      # never sells
+    one_h = candles(decline + rally)
+    four_h = candles([100 + i for i in range(len(one_h))])
+    r = replay(one_h, four_h, CFG)
+    assert r.open_at_end is True
+    assert r.trades == 1
+    assert r.total_pct > 0
+    assert r.wins + r.losses == r.trades
+
+def test_a_replay_that_ends_flat_is_not_marked_as_open(tmp_path):
+    down = candles([400 - i for i in range(300)])
+    assert replay(down, down, CFG).open_at_end is False
+
+def test_the_header_reports_the_history_that_arrived_not_the_days_asked_for(
+        tmp_path, monkeypatch):
+    """Kraken caps a request at 720 hourly candles, so --days 90 replays about
+    four weeks. Labelling four weeks as ninety days flatters the result."""
+    import kestrel.market
+    from kestrel.backtest import run_backtest
+    from tests.test_config import GOOD, write
+
+    write(tmp_path, GOOD)
+    ten_days = candles([100 + (i % 20) for i in range(241)])   # 240 hours
+
+    class CappedFeed:
+        def __init__(self, cfg, exchange_factory=None):
+            pass
+        def fetch(self, symbol, timeframe, limit):
+            return ten_days
+
+    monkeypatch.setattr(kestrel.market, "MarketFeed", CappedFeed)
+    out = run_backtest(tmp_path, days=90)
+
+    assert out.startswith("Backtest over 10 days")
+    assert "90 asked for" in out
+    assert "compounded" in out
+    assert "upper bound" in out
