@@ -1,0 +1,90 @@
+:root{
+  --bg:#0F172A; --fg:#F8FAFC; --muted:#94A3B8; --dim:#64748B;
+  --accent:#F59E0B; --bull:#26A69A; --bear:#EF5350;
+  --line:#334155; --line-soft:#1E293B;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--mono);
+  font-size:13px; line-height:1.5; font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1400px;margin:0 auto;padding:0 var(--s5)}
+
+/* ---- header ---- */
+header{display:flex;align-items:baseline;justify-content:space-between;
+  padding:var(--s5) 0 var(--s4); gap:var(--s4); flex-wrap:wrap}
+.mark{font-size:15px;font-weight:700;letter-spacing:.34em;text-transform:uppercase}
+.status{color:var(--muted);font-size:11.5px;letter-spacing:.04em}
+.status b{color:var(--fg);font-weight:500}
+
+/* ---- the state line: the signature ---- */
+.stateline{position:relative;height:2px;background:var(--line-soft);overflow:hidden}
+.stateline::after{
+  content:"";position:absolute;inset:0;width:22%;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  opacity:0;
+}
+.stateline[data-live="1"]::after{opacity:.85;animation:sweep 7s cubic-bezier(.4,0,.6,1) infinite}
+@keyframes sweep{0%{transform:translateX(-120%)}100%{transform:translateX(560%)}}
+@media (prefers-reduced-motion:reduce){
+  .stateline[data-live="1"]::after{animation:none;opacity:1;width:100%;
+    background:var(--accent)}
+}
+
+/* ---- lanes ---- */
+.lane{display:grid;grid-template-columns:212px 1fr;gap:var(--s6);
+  padding:var(--s5) 0;border-bottom:1px solid var(--line-soft)}
+.readout{display:flex;flex-direction:column;gap:var(--s2)}
+.sym{font-size:11.5px;letter-spacing:.18em;color:var(--muted)}
+.action{display:flex;align-items:center;gap:var(--s2);font-size:19px;
+  font-weight:700;letter-spacing:.02em}
+.action[data-in="1"]{color:var(--accent)}
+.action[data-in="0"]{color:var(--muted)}
+.glyph{font-size:13px;line-height:1}
+.price{font-size:25px;font-weight:500;letter-spacing:-.02em;margin-top:var(--s1)}
+.chg{font-size:12.5px}
+.chg[data-up="1"]{color:var(--bull)} .chg[data-up="0"]{color:var(--bear)}
+.meta{color:var(--dim);font-size:11.5px;margin-top:var(--s2);
+  display:flex;flex-direction:column;gap:3px}
+.meta span b{color:var(--muted);font-weight:400}
+
+/* confidence: tick meter, no filled track */
+.conf{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s2)}
+.ticks{display:flex;gap:2px}
+.tick{width:7px;height:12px;background:var(--line)}
+.tick.on{background:var(--accent)}
+.conf .n{color:var(--muted);font-size:11.5px}
+
+.chart{min-width:0}
+svg{display:block;width:100%;height:auto}
+
+/* ---- ledger ---- */
+.ledger{padding:var(--s5) 0 var(--s6)}
+.lhead{display:flex;align-items:baseline;gap:var(--s5);flex-wrap:wrap;
+  margin-bottom:var(--s4)}
+.ltitle{font-size:11.5px;letter-spacing:.18em;color:var(--muted)}
+.pnl{font-size:23px;font-weight:600;color:var(--bull);letter-spacing:-.02em}
+.lstats{color:var(--dim);font-size:11.5px}
+.lstats b{color:var(--muted);font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--dim);font-weight:400;font-size:10.5px;
+  letter-spacing:.14em;padding:0 var(--s3) var(--s2) 0;
+  border-bottom:1px solid var(--line-soft)}
+td{padding:7px var(--s3) 7px 0;color:var(--muted)}
+tbody tr+tr td{border-top:1px solid #172033}
+td.n{color:var(--fg)}
+td.res[data-w="1"]{color:var(--bull)} td.res[data-w="0"]{color:var(--bear)}
+.note{color:var(--dim);font-size:11px;margin-top:var(--s4);max-width:70ch}
+
+@media (max-width:900px){
+  .lane{grid-template-columns:1fr;gap:var(--s4)}
+  .wrap{padding:0 var(--s4)}
+}
+.empty{color:var(--dim);padding:var(--s6) 0}
+.banner{background:var(--line-soft);color:var(--accent);padding:var(--s3) var(--s4);
+  border-left:2px solid var(--accent);margin:var(--s4) 0;font-size:12px}
+.stale .price,.stale .chg,.stale .chart{opacity:.45}
+.skeleton{height:230px;background:var(--line-soft)}

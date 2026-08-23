@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel</title>
+<link rel="stylesheet" href="/kestrel.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark">Kestrel</div>
+    <div class="status" id="status">connecting</div>
+  </header>
+</div>
+<div class="stateline" id="stateline" data-live="0"></div>
+<div class="wrap">
+  <div id="lanes" aria-live="polite"><p class="empty">Loading.</p></div>
+  <section class="ledger">
+    <div class="lhead">
+      <span class="ltitle">Paper ledger</span>
+      <span class="pnl" id="pnl">0.0%</span>
+      <span class="lstats" id="lstats">no closed trades yet</span>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Symbol</th><th>Action</th><th>Price</th><th>Conf</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+    <p class="note">Hypothetical. These are the trades the rules would have taken, at
+      closing prices, with no fees and no slippage. Real results would be worse.</p>
+  </section>
+</div>
+<script src="/kestrel.js"></script>
+</body>
+</html>

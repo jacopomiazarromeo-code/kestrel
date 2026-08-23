@@ -1,0 +1,172 @@
+// Kestrel dashboard. No framework, no build step, no network beyond loopback.
+(function () {
+  "use strict";
+  const POLL_MS = 15000;
+  let timer = null;
+
+  const fmtPrice = (v) => "$" + v.toLocaleString("en-US",
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtTime = (ms) => new Date(ms).toLocaleString("en-US",
+    { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  function ema(vals, per) {
+    if (vals.length < per) return vals.map(() => null);
+    const k = 2 / (per + 1), out = [];
+    let e = vals.slice(0, per).reduce((a, b) => a + b, 0) / per;
+    for (let i = 0; i < vals.length; i++) {
+      if (i < per - 1) { out.push(null); continue; }
+      if (i === per - 1) { out.push(e); continue; }
+      e = vals[i] * k + e * (1 - k);
+      out.push(e);
+    }
+    return out;
+  }
+
+  // Draws the candlestick panel as inline SVG. Filled candles are bullish and
+  // hollow are bearish, so the chart reads without colour.
+  function drawChart(d, opts) {
+    const W = 980, H = 270, PL = 6, PR = 64, PT = 14, PB = 22;
+    const iw = W - PL - PR, ih = H - PT - PB;
+    if (!d.length) return '<svg viewBox="0 0 ' + W + ' ' + H + '"></svg>';
+    const lo = Math.min(...d.map((c) => c.low)), hi = Math.max(...d.map((c) => c.high));
+    const pad = (hi - lo) * 0.08 || 1, LO = lo - pad, HI = hi + pad;
+    const x = (i) => PL + (i + 0.5) * (iw / d.length);
+    const y = (v) => PT + ih - ((v - LO) / (HI - LO)) * ih;
+    const cw = Math.max(1.6, (iw / d.length) * 0.58);
+    const closes = d.map((c) => c.close);
+    let s = "";
+
+    const tint = { BULL: "#26A69A", BEAR: "#EF5350" }[opts.regime];
+    if (tint) s += `<rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="${tint}" opacity="0.055"/>`;
+
+    for (let g = 0; g <= 3; g++) {
+      const v = LO + (HI - LO) * g / 3, yy = y(v);
+      s += `<line x1="${PL}" y1="${yy.toFixed(1)}" x2="${PL + iw}" y2="${yy.toFixed(1)}" stroke="#1E293B" stroke-width="1"/>`;
+      s += `<text x="${PL + iw + 8}" y="${(yy + 3.5).toFixed(1)}" fill="#64748B" font-size="10">${Math.round(v).toLocaleString("en-US")}</text>`;
+    }
+
+    d.forEach((c, i) => {
+      const up = c.close >= c.open, col = up ? "#26A69A" : "#EF5350", X = x(i);
+      s += `<line x1="${X.toFixed(1)}" y1="${y(c.high).toFixed(1)}" x2="${X.toFixed(1)}" y2="${y(c.low).toFixed(1)}" stroke="${col}" stroke-width="1"/>`;
+      const top = y(Math.max(c.open, c.close));
+      const h = Math.max(1, Math.abs(y(c.open) - y(c.close)));
+      s += up
+        ? `<rect x="${(X - cw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}"/>`
+        : `<rect x="${(X - cw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.1"/>`;
+    });
+
+    const path = (arr) => {
+      let out = "", started = false;
+      arr.forEach((v, i) => {
+        if (v == null) return;
+        out += (started ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " ";
+        started = true;
+      });
+      return out;
+    };
+    s += `<path d="${path(ema(closes, 20))}" fill="none" stroke="#F8FAFC" stroke-width="1.5" opacity="0.75"/>`;
+    s += `<path d="${path(ema(closes, 50))}" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.75"/>`;
+
+    if (opts.stop != null) {
+      s += `<line x1="${PL}" y1="${y(opts.stop).toFixed(1)}" x2="${PL + iw}" y2="${y(opts.stop).toFixed(1)}" stroke="#F59E0B" stroke-width="1" stroke-dasharray="2 4" opacity="0.7"/>`;
+      s += `<text x="${PL + iw + 8}" y="${(y(opts.stop) + 3.5).toFixed(1)}" fill="#F59E0B" font-size="10">stop</text>`;
+    }
+
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${opts.symbol}, ${opts.regime} regime, hourly candles with EMA 20 and EMA 50">${s}</svg>`;
+  }
+
+  function lane(symbol, info, candles) {
+    const action = (info.last_action || "STAY_OUT").replace("_", " ");
+    const inPos = info.position.state === "LONG" ? 1 : 0;
+    const glyph = inPos ? "▲" : "○";
+    const extra = info.extra || {};
+    const conf = extra.confidence || 0;
+    const ticks = Array.from({ length: 10 }, (_, i) =>
+      `<span class="tick${i < Math.round(conf / 10) ? " on" : ""}"></span>`).join("");
+    const price = extra.price != null ? fmtPrice(extra.price) : "no data";
+    const chg = extra.change_pct != null ? extra.change_pct : 0;
+    const stopLine = info.position.stop_price != null
+      ? `<span>stop <b>${fmtPrice(info.position.stop_price)}</b></span>`
+      : "<span>no position</span>";
+
+    return `<div class="lane">
+      <div class="readout">
+        <div class="sym">${symbol}</div>
+        <div class="action" data-in="${inPos}"><span class="glyph" aria-hidden="true">${glyph}</span>${action}</div>
+        <div class="price">${price}</div>
+        <div class="chg" data-up="${chg >= 0 ? 1 : 0}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}% 24h</div>
+        <div class="meta"><span>regime <b>${extra.regime || "unknown"}</b></span>${stopLine}</div>
+        <div class="conf"><span class="ticks">${ticks}</span><span class="n">${conf}</span></div>
+      </div>
+      <div class="chart">${drawChart(candles, {
+        symbol: symbol, regime: extra.regime, stop: info.position.stop_price })}</div>
+    </div>`;
+  }
+
+  async function getJSON(path) {
+    const response = await fetch(path, { cache: "no-store" });
+    if (!response.ok) throw new Error(path + " returned " + response.status);
+    return response.json();
+  }
+
+  async function render() {
+    const lanes = document.getElementById("lanes");
+    let state;
+    try {
+      state = await getJSON("/api/state");
+    } catch (err) {
+      lanes.innerHTML = '<p class="banner">Kestrel is not running. Start it by ' +
+        'double-clicking Kestrel.command, or run: python3 -m kestrel run</p>';
+      document.getElementById("status").textContent = "not running";
+      return;
+    }
+
+    const symbols = Object.keys(state.symbols);
+    const anyOpen = symbols.some((s) => state.symbols[s].position.state === "LONG");
+    document.getElementById("stateline").dataset.live = anyOpen ? "1" : "0";
+    document.getElementById("status").textContent =
+      (state.meta.stale ? "stale, last check " : "watching, last check ") +
+      (state.meta.last_check || "unknown");
+    document.body.classList.toggle("stale", Boolean(state.meta.stale));
+
+    if (!symbols.length) {
+      lanes.innerHTML = '<p class="empty">No signals yet. Kestrel is warming up.</p>';
+      return;
+    }
+
+    const staleBanner = state.meta.stale
+      ? '<p class="banner">No fresh market data for over 2 hours. These numbers are old.</p>'
+      : "";
+    const blocks = await Promise.all(symbols.map(async (symbol) => {
+      let candles = [];
+      try {
+        candles = (await getJSON("/api/candles?symbol=" + encodeURIComponent(symbol))).candles;
+      } catch (err) { /* a lane with no candles still shows its readout */ }
+      return lane(symbol, state.symbols[symbol], candles);
+    }));
+    lanes.innerHTML = staleBanner + blocks.join("");
+
+    try {
+      const ledger = await getJSON("/api/ledger");
+      const s = ledger.summary;
+      document.getElementById("pnl").textContent =
+        (s.total_pct >= 0 ? "+" : "") + s.total_pct.toFixed(1) + "%";
+      document.getElementById("lstats").textContent = s.trades === 0
+        ? "no closed trades yet"
+        : `${s.trades} trades, ${s.wins} green ${s.losses} red`;
+      document.getElementById("history").innerHTML = ledger.entries.slice().reverse()
+        .map((e) => `<tr><td>${fmtTime(e.ts)}</td><td>${e.symbol}</td>` +
+          `<td class="n">${e.action.replace("_", " ")}</td>` +
+          `<td class="n">${fmtPrice(e.price)}</td><td>${e.confidence}</td></tr>`).join("");
+    } catch (err) { /* the ledger is optional; the lanes are the point */ }
+  }
+
+  function start() { stop(); render(); timer = setInterval(render, POLL_MS); }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+
+  document.addEventListener("visibilitychange",
+    () => (document.hidden ? stop() : start()));
+  start();
+
+  window.KESTREL = { render: render, drawChart: drawChart };
+})();
