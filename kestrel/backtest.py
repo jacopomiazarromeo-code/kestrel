@@ -30,6 +30,26 @@ class BacktestResult:
     buy_and_hold_pct: float
 
 
+def _closed_4h_candles(candles_4h: list[Candle], cutoff: int) -> list[Candle]:
+    """4h candles that have genuinely closed by `cutoff`.
+
+    `ts` is a candle's OPEN time, so a candle that has merely opened by
+    `cutoff` has not closed yet: its close/high/low reflect price action that,
+    as of `cutoff`, has not happened yet. The interval between candles is
+    derived from the data itself (the gap between the first two candles)
+    rather than parsed from a timeframe string, since nothing else in this
+    codebase parses timeframe strings into durations. A candle only counts
+    once its open time plus that interval has passed, i.e. once it has
+    actually closed. With fewer than two candles the interval cannot be
+    derived, so nothing is included rather than risking a candle that has
+    not closed.
+    """
+    if len(candles_4h) < 2:
+        return []
+    interval = candles_4h[1].ts - candles_4h[0].ts
+    return [c for c in candles_4h if c.ts + interval <= cutoff]
+
+
 def replay(candles_1h: list[Candle], candles_4h: list[Candle],
            cfg: StrategyCfg) -> BacktestResult:
     if len(candles_1h) < MIN_HISTORY:
@@ -45,7 +65,7 @@ def replay(candles_1h: list[Candle], candles_4h: list[Candle],
     for i in range(MIN_HISTORY, len(candles_1h)):
         window_1h = candles_1h[:i + 1]
         cutoff = window_1h[-1].ts
-        window_4h = [c for c in candles_4h if c.ts <= cutoff] or candles_4h[:1]
+        window_4h = _closed_4h_candles(candles_4h, cutoff) or candles_4h[:1]
 
         decision = decide(window_1h, window_4h, position, cfg)
         if decision.action == "BUY":
@@ -59,7 +79,12 @@ def replay(candles_1h: list[Candle], candles_4h: list[Candle],
             entry_price = None
         position = decision.position
 
-    first, last = candles_1h[0].close, candles_1h[-1].close
+    # Buy-and-hold is measured over the same window the strategy could ever
+    # trade in: MIN_HISTORY onward. The first MIN_HISTORY candles exist only
+    # to warm up indicators, and decide() is never called on them, so a
+    # buy-and-hold figure starting at index 0 would describe a longer period
+    # than the strategy return does, comparing two different experiments.
+    first, last = candles_1h[MIN_HISTORY].close, candles_1h[-1].close
     return BacktestResult(
         trades=len(returns),
         wins=sum(1 for r in returns if r > 0),

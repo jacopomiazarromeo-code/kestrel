@@ -1,6 +1,6 @@
 import pytest
 from kestrel.config import StrategyCfg
-from kestrel.backtest import replay
+from kestrel.backtest import MIN_HISTORY, replay, _closed_4h_candles
 from kestrel.signals import Candle
 
 CFG = StrategyCfg("4h", 5, 10, "1h", 3, 6, 5, 75.0, 5, 1.5, 0.25)
@@ -24,9 +24,30 @@ def test_replay_on_a_downtrend_never_opens_a_position():
     assert r.buy_and_hold_pct < 0
 
 def test_replay_reports_buy_and_hold_for_comparison():
-    up = candles([100 + i for i in range(300)])
+    closes = [100 + i for i in range(300)]
+    up = candles(closes)
     r = replay(up, up, CFG)
-    assert r.buy_and_hold_pct == pytest.approx((399 - 100) / 100 * 100, rel=0.01)
+    # Buy-and-hold must be measured over the same window the strategy could
+    # ever trade in (MIN_HISTORY onward), not the whole fetched history, or
+    # the two figures describe two different periods and the comparison lies.
+    expected = (closes[-1] - closes[MIN_HISTORY]) / closes[MIN_HISTORY] * 100
+    assert r.buy_and_hold_pct == pytest.approx(expected, rel=0.01)
+
+def test_closed_4h_candles_excludes_a_still_forming_candle():
+    # interval derived from the data: 3_600_000 ms apart
+    four_h = candles([100, 101, 102])
+    # candle[0] opens at 0 and closes at 0 + interval == 3_600_000.
+    # candle[1] opens at 3_600_000 (at or before this cutoff) but only closes
+    # at 3_600_000 + 3_600_000 == 7_200_000 (after this cutoff).
+    cutoff = four_h[1].ts
+    window = _closed_4h_candles(four_h, cutoff)
+    assert four_h[0] in window
+    assert four_h[1] not in window
+
+def test_closed_4h_candles_with_fewer_than_two_candles_is_empty():
+    # No pair to derive an interval from, so nothing can be proven closed.
+    assert _closed_4h_candles(candles([100]), cutoff=10_000_000) == []
+    assert _closed_4h_candles([], cutoff=10_000_000) == []
 
 def test_wins_and_losses_sum_to_trades():
     saw = [100 + 30 * ((i // 40) % 2) + (i % 40) for i in range(400)]
