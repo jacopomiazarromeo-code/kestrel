@@ -88,8 +88,18 @@ def cmd_chat_id(root: Path) -> int:
     if not token:
         print("No TELEGRAM_BOT_TOKEN in .env yet.")
         return 1
-    r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20)
-    updates = r.json().get("result", [])
+    try:
+        response = requests.get(
+            f"https://api.telegram.org/bot{token}/getUpdates", timeout=20)
+        updates = response.json().get("result", [])
+    except Exception as exc:
+        # The token lives in the URL path, and str() of a requests/urllib3
+        # error embeds the URL it was trying to reach. An unhandled one here
+        # would also print a traceback to stderr, which under launchd is a log
+        # file. Only the exception type is ever shown.
+        print(f"Could not reach Telegram ({type(exc).__name__}). Check your "
+              f"connection and the token in .env.", file=sys.stderr)
+        return 1
     if not updates:
         print("No messages yet. Send your bot any message, then run this again.")
         return 1

@@ -84,3 +84,27 @@ def test_queue_drops_entries_older_than_six_hours():
     n._queue[0]["queued_at"] -= 7 * 3600
     assert n.flush_queue() == 0
     assert n._queue == []
+
+FAKE_TOKEN = "1234567890:AAF-fake-token-never-log-me"
+
+def test_a_transport_failure_never_logs_the_bot_token(caplog, monkeypatch):
+    """The token lives in the Telegram URL path, and str() of a requests or
+    urllib3 error embeds that URL. Logging the exception message instead of its
+    type would put the token in logs/kestrel.log."""
+    import logging
+    import requests
+    from kestrel.notifier import _requests_transport
+
+    def explode(*args, **kwargs):
+        raise requests.exceptions.ConnectionError(
+            f"HTTPSConnectionPool(host='api.telegram.org', port=443): "
+            f"Max retries exceeded with url: /bot{FAKE_TOKEN}/sendMessage"
+        )
+
+    monkeypatch.setattr(requests, "post", explode)
+    send = _requests_transport(FAKE_TOKEN)
+    with caplog.at_level(logging.WARNING):
+        assert send("sendMessage", {"chat_id": "42", "text": "hi"}) is False
+
+    assert FAKE_TOKEN not in caplog.text
+    assert "ConnectionError" in caplog.text     # the type is still reported
