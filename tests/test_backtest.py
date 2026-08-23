@@ -10,14 +10,13 @@ def candles(closes, spread=0.02):
                    low=c * (1 - spread), close=c, volume=1.0)
             for i, c in enumerate(closes)]
 
-def test_replay_on_a_steady_uptrend_takes_at_least_one_trade():
-    # A perfectly monotonic ramp cannot exercise entries: the EMA cross-up
-    # happens once, in the first handful of candles, long before MIN_HISTORY
-    # lets decide() see it, and RSI pins near 100 with no pullback to relieve
-    # it, which the entry ceiling then blocks forever. A real entry needs a
-    # reversal that happens *after* warm-up (decline, then rally triggers the
-    # cross with headroom under the RSI ceiling), and a trade only counts once
-    # closed, so the rally needs a pullback afterward to close it out.
+def test_replay_on_a_rally_after_warmup_takes_at_least_one_trade():
+    # A real entry needs a reversal that happens *after* warm-up (decline,
+    # then rally triggers the cross with headroom under the RSI ceiling), and
+    # a trade only counts once closed, so the rally needs a pullback
+    # afterward to close it out. See
+    # test_replay_on_a_monotonic_uptrend_takes_zero_trades for why a plain
+    # ramp can't produce this on its own.
     decline = [150 - i for i in range(65)]
     rally = [decline[-1] + i for i in range(1, 200)]
     pullback = [rally[-1] - i for i in range(1, 37)]
@@ -25,6 +24,16 @@ def test_replay_on_a_steady_uptrend_takes_at_least_one_trade():
     four_h = candles([100 + i for i in range(len(one_h))])
     r = replay(one_h, four_h, CFG)
     assert r.trades >= 1
+    assert r.buy_and_hold_pct > 0
+
+def test_replay_on_a_monotonic_uptrend_takes_zero_trades():
+    # A perfectly monotonic ramp cannot exercise entries: the EMA cross-up
+    # happens once, in the first handful of candles, long before MIN_HISTORY
+    # lets decide() see it, and RSI pins near 100 with no pullback to relieve
+    # it, which the entry ceiling then blocks forever.
+    up = candles([100 + i for i in range(300)])
+    r = replay(up, up, CFG)
+    assert r.trades == 0
     assert r.buy_and_hold_pct > 0
 
 def test_replay_on_a_downtrend_never_opens_a_position():
@@ -63,11 +72,21 @@ def test_closed_4h_candles_with_fewer_than_two_candles_is_empty():
 def test_wins_and_losses_sum_to_trades():
     saw = [100 + 30 * ((i // 40) % 2) + (i % 40) for i in range(400)]
     r = replay(candles(saw), candles(saw), CFG)
+    # Anchor the identity to a fixture that actually traded: 0 + 0 == 0 would
+    # make this pass trivially for a replay that never opens a position.
+    assert r.trades > 0
     assert r.wins + r.losses == r.trades
 
-def test_drawdown_is_zero_or_negative():
-    up = candles([100 + i for i in range(300)])
-    assert replay(up, up, CFG).max_drawdown_pct <= 0
+def test_drawdown_is_negative_when_a_trade_loses():
+    # A monotonic ramp never trades, so it can only ever report a drawdown of
+    # 0.0 regardless of what max_drawdown_pct actually computes - that passes
+    # for an implementation that hardcodes 0.0 and ignores its input. Use a
+    # fixture that genuinely opens and closes losing positions instead, so
+    # the negative result can only come from real drawdown bookkeeping.
+    saw = [100 + 30 * ((i // 40) % 2) + (i % 40) for i in range(400)]
+    r = replay(candles(saw), candles(saw), CFG)
+    assert r.trades > 0
+    assert r.max_drawdown_pct < 0
 
 def test_too_little_history_raises():
     with pytest.raises(ValueError):
