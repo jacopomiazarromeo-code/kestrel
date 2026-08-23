@@ -2,7 +2,15 @@
 (function () {
   "use strict";
   const POLL_MS = 15000;
+  // A full replace of #lanes snaps an open data table shut and drops
+  // keyboard focus and the crosshair position, on every poll tick. render()
+  // skips the replace while the user looks busy with the lanes region, but
+  // this bounds how long that skip can go on, so leaving focus on a chart
+  // (which is how you'd use the crosshair at all) can never wedge the
+  // display permanently stale.
+  const MAX_STALE_MS = POLL_MS * 8;
   let timer = null;
+  let lanesRenderedAt = 0;
 
   const fmtPrice = (v) => "$" + v.toLocaleString("en-US",
     { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -78,24 +86,38 @@
   const fmtNum = (v) => v.toLocaleString("en-US",
     { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  // Turns a symbol like "BTC/USD" into a string safe to use as an HTML id,
+  // so each lane's table has an id its toggle button can point aria-controls
+  // at even though exchange symbols contain slashes.
+  const idFor = (symbol) => "table-" + symbol.replace(/[^a-zA-Z0-9]+/g, "-");
+
   // The accessible twin of the chart. A chart nobody can read with a screen
-  // reader is decoration, so every panel ships this alongside the SVG.
+  // reader is decoration, so every panel ships this alongside the SVG. The
+  // caption names the actual row count rather than a fixed "48", since a
+  // symbol can have fewer candles than that (a new listing, a feed that
+  // just came back up).
   function buildTable(candles) {
-    const rows = candles.slice(-48).reverse().map((c) =>
+    const shown = candles.slice(-48).reverse();
+    const rows = shown.map((c) =>
       `<tr><td>${fmtTime(c.ts)}</td><td class="n">${fmtNum(c.open)}</td>` +
       `<td class="n">${fmtNum(c.high)}</td><td class="n">${fmtNum(c.low)}</td>` +
       `<td class="n">${fmtNum(c.close)}</td></tr>`).join("");
-    return `<table class="ohlc"><caption>Last 48 hourly candles</caption>
+    const n = shown.length;
+    return `<table class="ohlc"><caption>Last ${n} hourly ${n === 1 ? "candle" : "candles"}</caption>
       <thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead>
       <tbody>${rows}</tbody></table>`;
   }
 
   // Crosshair readout. Pointer moves it; arrow keys move it too, because a
   // tooltip that only answers to a mouse is not reachable for everyone.
+  // Only ever called for a lane that has candles and therefore rendered a
+  // .readout-tip (see lane()); the guard below is belt and braces, not the
+  // primary defence, and checks both the element and the data so deleting
+  // either half of it still leaves the other standing.
   function attachCrosshair(box, candles) {
     const svg = box.querySelector("svg");
     const readout = box.querySelector(".readout-tip");
-    if (!svg || !candles.length) return;
+    if (!svg || !readout || !candles.length) return;
     let index = candles.length - 1;
 
     function show(i) {
@@ -134,6 +156,20 @@
       ? `<span>stop <b>${fmtPrice(info.position.stop_price)}</b></span>`
       : "<span>no position</span>";
 
+    // A lane with no candles has nothing for the crosshair to read out and
+    // nothing honest to put in a table, so it gets neither: the readout
+    // tip, the toggle button, and the table only exist when there is real
+    // data behind them. The chart area still renders (drawChart already
+    // draws an empty <svg> for zero candles), just without affordances
+    // that would claim to have data they don't.
+    const tableId = idFor(symbol);
+    const affordances = candles.length
+      ? `<div class="readout-tip" aria-live="polite"></div>
+        <button class="tabletoggle" aria-expanded="false" aria-controls="${tableId}"
+                data-symbol="${symbol}">Show data table</button>
+        <div class="tablewrap" id="${tableId}" hidden>${buildTable(candles)}</div>`
+      : "";
+
     return `<div class="lane">
       <div class="readout">
         <div class="sym">${symbol}</div>
@@ -146,10 +182,7 @@
       <div class="chart">
         ${drawChart(candles, { symbol: symbol, regime: extra.regime,
                                stop: info.position.stop_price })}
-        <div class="readout-tip" aria-live="off"></div>
-        <button class="tabletoggle" aria-expanded="false"
-                data-symbol="${symbol}">Show data table</button>
-        <div class="tablewrap" hidden>${buildTable(candles)}</div>
+        ${affordances}
       </div>
     </div>`;
   }
@@ -158,6 +191,13 @@
     const response = await fetch(path, { cache: "no-store" });
     if (!response.ok) throw new Error(path + " returned " + response.status);
     return response.json();
+  }
+
+  // True while the user is visibly using the lanes region: a data table is
+  // open, or keyboard focus is somewhere inside it (a chart or a toggle).
+  function isLanesBusy(lanes) {
+    if (lanes.querySelector(".tablewrap:not([hidden])")) return true;
+    return lanes.contains(document.activeElement);
   }
 
   async function render() {
@@ -197,20 +237,31 @@
       laneCandles[i] = candles;
       return lane(symbol, state.symbols[symbol], candles);
     }));
-    lanes.innerHTML = staleBanner + blocks.join("");
 
-    document.querySelectorAll(".lane").forEach((laneEl, i) => {
-      attachCrosshair(laneEl.querySelector(".chart"), laneCandles[i] || []);
-    });
-    document.querySelectorAll(".tabletoggle").forEach((button) => {
-      button.addEventListener("click", () => {
-        const wrap = button.nextElementSibling;
-        const open = !wrap.hidden;
-        wrap.hidden = open;
-        button.setAttribute("aria-expanded", String(!open));
-        button.textContent = open ? "Show data table" : "Hide data table";
+    // Skip the replace while the user looks busy with the lanes region
+    // (see isLanesBusy and the MAX_STALE_MS comment above): the status
+    // line, stateline and ledger below still update every tick, just not
+    // this region, so a skipped tick shows one poll interval's old candles
+    // rather than snapping a table shut or dropping focus mid arrow-key
+    // navigation.
+    const busy = isLanesBusy(lanes) && Date.now() - lanesRenderedAt < MAX_STALE_MS;
+    if (!busy) {
+      lanes.innerHTML = staleBanner + blocks.join("");
+      lanesRenderedAt = Date.now();
+
+      document.querySelectorAll(".lane").forEach((laneEl, i) => {
+        attachCrosshair(laneEl.querySelector(".chart"), laneCandles[i] || []);
       });
-    });
+      document.querySelectorAll(".tabletoggle").forEach((button) => {
+        button.addEventListener("click", () => {
+          const wrap = button.nextElementSibling;
+          const open = !wrap.hidden;
+          wrap.hidden = open;
+          button.setAttribute("aria-expanded", String(!open));
+          button.textContent = open ? "Show data table" : "Hide data table";
+        });
+      });
+    }
 
     try {
       const ledger = await getJSON("/api/ledger");
