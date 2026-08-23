@@ -17,6 +17,24 @@
   const fmtTime = (ms) => new Date(ms).toLocaleString("en-US",
     { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
+  // Chart geometry, shared by the renderer and the crosshair. The plot area is
+  // inset by PL on the left and PR on the right (the price labels live in that
+  // right gutter), so anything mapping a pointer position back to a candle has
+  // to go through the same padding the candles were drawn with.
+  const W = 980, H = 270, PL = 6, PR = 64, PT = 14, PB = 22;
+  const IW = W - PL - PR, IH = H - PT - PB;
+
+  // TWIN of kestrel/indicators.py:ema. The dashboard draws its EMA lines in the
+  // browser and this project ships no build step and no JavaScript runtime for
+  // tests, so the function exists twice, and these are the same lines the
+  // strategy trades on: drift between the two copies would be a silent,
+  // money-adjacent defect. Any change to either copy must be mirrored in the
+  // other, keeping the seeding rule (the SMA of the first `per` values, placed
+  // at index per-1), the smoothing constant 2/(per+1), and the warm-up
+  // convention of one null per unfilled leading slot so index i always means
+  // candle i. The one deliberate difference: too little data returns an
+  // all-null series here, where Python raises, because a lane with a short
+  // history must still draw.
   function ema(vals, per) {
     if (vals.length < per) return vals.map(() => null);
     const k = 2 / (per + 1), out = [];
@@ -33,8 +51,7 @@
   // Draws the candlestick panel as inline SVG. Filled candles are bullish and
   // hollow are bearish, so the chart reads without colour.
   function drawChart(d, opts) {
-    const W = 980, H = 270, PL = 6, PR = 64, PT = 14, PB = 22;
-    const iw = W - PL - PR, ih = H - PT - PB;
+    const iw = IW, ih = IH;
     if (!d.length) return '<svg viewBox="0 0 ' + W + ' ' + H + '"></svg>';
     const lo = Math.min(...d.map((c) => c.low)), hi = Math.max(...d.map((c) => c.high));
     const pad = (hi - lo) * 0.08 || 1, LO = lo - pad, HI = hi + pad;
@@ -110,9 +127,9 @@
 
   // Crosshair readout. Pointer moves it; arrow keys move it too, because a
   // tooltip that only answers to a mouse is not reachable for everyone.
-  // Only ever called for a lane that has candles and therefore rendered a
-  // .readout-tip (see lane()); the guard below is belt and braces, not the
-  // primary defence, and checks both the element and the data so deleting
+  // Called for every lane, including one with no candles and therefore no
+  // .readout-tip (see lane()), so the guard below is the primary defence and
+  // not a formality. It checks both the element and the data, so deleting
   // either half of it still leaves the other standing.
   function attachCrosshair(box, candles) {
     const svg = box.querySelector("svg");
@@ -129,9 +146,15 @@
     }
 
     svg.addEventListener("pointermove", (event) => {
-      const box2 = svg.getBoundingClientRect();
-      const ratio = (event.clientX - box2.left) / box2.width;
-      show(Math.round(ratio * candles.length));
+      const rect = svg.getBoundingClientRect();
+      const ratio = (event.clientX - rect.left) / rect.width;
+      // The SVG scales to the lane width, so map back into viewBox units, out
+      // of the left padding, then divide by the per-candle stride. drawChart
+      // centres candle i at PL + (i + 0.5) * stride, and the -0.5 inverts that
+      // centring. Ignoring the padding put the readout about 3% out mid-chart
+      // and made the rightmost 7% of the lane all report the last candle.
+      const stride = IW / candles.length;
+      show(Math.round((ratio * W - PL) / stride - 0.5));
     });
     svg.addEventListener("pointerleave", () => show(candles.length - 1));
     svg.addEventListener("keydown", (event) => {
@@ -266,8 +289,9 @@
     try {
       const ledger = await getJSON("/api/ledger");
       const s = ledger.summary;
-      document.getElementById("pnl").textContent =
-        (s.total_pct >= 0 ? "+" : "") + s.total_pct.toFixed(1) + "%";
+      const pnl = document.getElementById("pnl");
+      pnl.textContent = (s.total_pct >= 0 ? "+" : "") + s.total_pct.toFixed(1) + "%";
+      pnl.dataset.up = s.total_pct >= 0 ? "1" : "0";
       document.getElementById("lstats").textContent = s.trades === 0
         ? "no closed trades yet"
         : `${s.trades} trades, ${s.wins} green ${s.losses} red`;

@@ -7,7 +7,20 @@ from __future__ import annotations
 
 
 def ema(values: list[float], period: int) -> list[float | None]:
-    """Exponential moving average, seeded with the SMA of the first `period` values."""
+    """Exponential moving average, seeded with the SMA of the first `period` values.
+
+    TWIN: web/kestrel.js carries a second implementation of this function,
+    because the dashboard draws its EMA lines in the browser and this project
+    ships no build step and no JavaScript runtime for tests. Those lines are the
+    same numbers the strategy trades on, so drift between the two copies would
+    be a silent, money-adjacent defect. Any change here must be mirrored there
+    and vice versa, keeping the seeding rule (the SMA of the first `period`
+    values, placed at index period-1), the smoothing constant 2/(period+1), and
+    the warm-up convention of one None per unfilled leading slot so index i
+    always means candle i. The one deliberate difference: too little data raises
+    here, where the JS returns an all-null series, because a lane with a short
+    history must still draw.
+    """
     if period < 1:
         raise ValueError("period must be at least 1")
     if len(values) < period:
