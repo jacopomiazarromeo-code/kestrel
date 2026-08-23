@@ -121,7 +121,7 @@ def load_config(root: Path) -> Config:
     if not chat_id:
         raise ConfigError(
             "TELEGRAM_CHAT_ID is empty. Message your bot once, then run: "
-            "python3 -m kestrel chat-id"
+            ".venv/bin/python -m kestrel chat-id"
         )
 
     return Config(

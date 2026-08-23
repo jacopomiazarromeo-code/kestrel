@@ -20,6 +20,21 @@ def plist_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
+def interpreter(root: Path) -> str:
+    """The Python that launchd should run Kestrel with.
+
+    sys.executable is whatever happened to run `install`, which for a
+    double-click of Kestrel.command is the system python3. That interpreter has
+    no ccxt, so the plist it wrote would crash-loop under KeepAlive at every
+    login while `install` itself reported success. This project's dependencies
+    live in ROOT/.venv, so that interpreter is preferred whenever it exists.
+    """
+    venv = root / ".venv" / "bin" / "python"
+    if venv.exists():
+        return str(venv)
+    return sys.executable
+
+
 def render_plist(root: Path, python: str) -> str:
     payload = {
         "Label": LABEL,
@@ -38,7 +53,7 @@ def install(root: Path) -> int:
     target = plist_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     (root / "logs").mkdir(exist_ok=True)
-    target.write_text(render_plist(root, sys.executable))
+    target.write_text(render_plist(root, interpreter(root)))
 
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"],

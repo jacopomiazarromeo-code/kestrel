@@ -31,8 +31,19 @@ if ! alive; then
     fail "There is no .env file. Copy .env.example to .env and put your Telegram bot token and chat id in it."
   fi
 
+  # The dependencies live in ./.venv, not in the system python3. Installing the
+  # login agent with the wrong interpreter writes a plist that cannot import
+  # ccxt, which under KeepAlive crash-loops at every login while install itself
+  # reports success.
+  PY="$ROOT/.venv/bin/python"
+  [ -x "$PY" ] || PY="python3"
+  if ! "$PY" -c 'import ccxt' >/dev/null 2>&1; then
+    fail "The Python at ${PY} cannot import ccxt. Create the virtualenv and install the dependencies:
+  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+  fi
+
   echo "Starting Kestrel..."
-  python3 -m kestrel install || fail "Could not install the login agent."
+  "$PY" -m kestrel install || fail "Could not install the login agent."
   launchctl kickstart -k "gui/$(id -u)/com.kestrel.bot" >/dev/null 2>&1
 
   for _ in $(seq 1 20); do

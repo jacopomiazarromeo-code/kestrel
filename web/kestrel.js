@@ -207,7 +207,7 @@
       state = await getJSON("/api/state");
     } catch (err) {
       lanes.innerHTML = '<p class="banner">Kestrel is not running. Start it by ' +
-        'double-clicking Kestrel.command, or run: python3 -m kestrel run</p>';
+        'double-clicking Kestrel.command, or run: .venv/bin/python -m kestrel run</p>';
       document.getElementById("status").textContent = "not running";
       return;
     }
