@@ -40,3 +40,23 @@ def test_chat_id_says_so_when_nobody_has_messaged_the_bot(
 
     assert cmd_chat_id(tmp_path) == 1
     assert "No messages yet" in capsys.readouterr().out
+
+
+def test_run_validates_every_timeframe_it_will_ask_for(tmp_path, monkeypatch):
+    """The 1m poll behind the live stop check was never validated at startup,
+    so an exchange without it failed hours later, at the stop."""
+    import kestrel.market
+    import kestrel.server
+    from kestrel.__main__ import cmd_run
+    from kestrel.runner import Runner
+    from tests.test_config import GOOD, write
+
+    write(tmp_path, GOOD)
+    checked = {}
+    monkeypatch.setattr(kestrel.market, "check_timeframes",
+                        lambda market, timeframes, **kw: checked.update(tf=timeframes))
+    monkeypatch.setattr(kestrel.server, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(Runner, "run_forever", lambda self: None)
+
+    assert cmd_run(tmp_path) == 0
+    assert checked["tf"] == ["1h", "4h", "1m"]

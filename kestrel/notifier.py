@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 API = "https://api.telegram.org/bot{token}/{method}"
 CAPTION_LIMIT = 1024
+TEXT_LIMIT = 4096         # Telegram's own ceiling for a text message
 QUEUE_MAX_AGE_SECONDS = 6 * 3600
 
 GLYPH = {"LONG": "▲", "BUY": "▲", "SELL": "▼",
@@ -80,6 +81,25 @@ def format_change(symbol: str, previous: str, decision: Decision) -> str:
     )
 
 
+def _chunks(text: str, size: int) -> list[str]:
+    """Split into pieces of at most `size`, preferring a line boundary.
+
+    The text is HTML, so a cut in the middle of a tag would be rejected by
+    Telegram. Breaking on a newline where the window has one keeps whole lines
+    together, which is what a report is made of.
+    """
+    out: list[str] = []
+    while len(text) > size:
+        cut = text[:size].rfind("\n")
+        if cut <= 0:
+            cut = size
+        out.append(text[:cut])
+        text = text[cut:].lstrip("\n")
+    if text:
+        out.append(text)
+    return out
+
+
 def _requests_transport(token: str):
     def send(method: str, payload: dict, files: dict | None = None) -> bool:
         import requests
@@ -126,9 +146,14 @@ class Notifier:
         })
 
     def send_photo(self, path: Path, caption: str, silent: bool = False) -> bool:
-        overflow = ""
+        # Only the part that did not fit follows the photo. Re-sending the whole
+        # caption repeated everything the user had just read, and a caption long
+        # enough to overflow can be longer than a single message may be.
+        overflow: list[str] = []
         if len(caption) > CAPTION_LIMIT:
-            overflow, caption = caption, caption[: CAPTION_LIMIT - 3] + "..."
+            kept = caption[: CAPTION_LIMIT - 3]
+            overflow = _chunks(caption[len(kept):], TEXT_LIMIT)
+            caption = kept + "..."
 
         with open(path, "rb") as handle:
             ok = self._post(
@@ -137,8 +162,8 @@ class Notifier:
                  "parse_mode": "HTML", "disable_notification": silent},
                 {"photo": handle},
             )
-        if overflow:
-            ok = self.send_text(overflow, silent=silent) and ok
+        for chunk in overflow:
+            ok = self.send_text(chunk, silent=silent) and ok
         return ok
 
     def flush_queue(self) -> int:

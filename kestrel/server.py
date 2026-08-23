@@ -21,6 +21,10 @@ from kestrel.state import load_state
 log = logging.getLogger(__name__)
 
 BIND_HOST = "127.0.0.1"
+# The only Host header values a genuine local browser can send to a loopback
+# socket. Anything else means the request arrived through a name that resolves
+# here, which is what a DNS rebinding attack looks like.
+ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -114,7 +118,23 @@ def _handler_class(data: DashboardData, web_dir: Path):
                 except Exception:
                     pass  # the connection is already broken; nothing to do
 
+        def _host_is_loopback(self) -> bool:
+            host = self.headers.get("Host", "")
+            name = host.rsplit(":", 1)[0] if ":" in host else host
+            return name in ALLOWED_HOSTS
+
         def _route(self) -> None:
+            if not self._host_is_loopback():
+                # DNS rebinding: a page on any website can point its own
+                # hostname at 127.0.0.1 and then read this API from the
+                # browser, because the socket cannot tell that request from a
+                # local one. The Host header still carries the attacker's name,
+                # so refusing every name but loopback closes it. Nothing served
+                # here is secret, but a read-only view of someone's positions
+                # is still nobody else's business.
+                return self._send(403, b'{"error":"forbidden"}',
+                                  "application/json; charset=utf-8")
+
             parsed = urlparse(self.path)
             route = parsed.path
 

@@ -74,3 +74,19 @@ def test_entry_fast_must_be_below_slow(tmp_path):
     write(tmp_path, GOOD.replace("entry_fast = 20", "entry_fast = 500"))
     with pytest.raises(ConfigError, match="entry_fast"):
         load_config(tmp_path)
+
+def test_tick_minutes_of_zero_is_refused(tmp_path):
+    """run_forever sleeps tick_minutes * 60 between ticks, so zero turns it
+    into a hot loop hammering the exchange."""
+    write(tmp_path, GOOD.replace("tick_minutes = 15", "tick_minutes = 0"))
+    with pytest.raises(ConfigError, match="tick_minutes"):
+        load_config(tmp_path)
+
+def test_a_negative_tick_is_refused_too(tmp_path):
+    write(tmp_path, GOOD.replace("tick_minutes = 15", "tick_minutes = -5"))
+    with pytest.raises(ConfigError, match="tick_minutes"):
+        load_config(tmp_path)
+
+def test_a_one_minute_tick_is_allowed(tmp_path):
+    write(tmp_path, GOOD.replace("tick_minutes = 15", "tick_minutes = 1"))
+    assert load_config(tmp_path).schedule.tick_minutes == 1

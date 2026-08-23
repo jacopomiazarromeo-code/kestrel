@@ -150,3 +150,12 @@ def test_short_is_never_produced():
             d = decide(one_h, four_h, prior, CFG)
             assert d.position.state in ("FLAT", "LONG")
             assert d.action in ("BUY", "HOLD", "SELL", "STAY_OUT")
+
+def test_a_genuine_rsi_of_zero_is_not_rewritten_to_neutral():
+    """A strictly falling market pins RSI at 0.0. Coalescing that to 50.0 lands
+    it inside _confidence's 45 to 70 band, which adds 15 points to the score at
+    the exact moment the market is at its worst."""
+    falling = candles([200 - i for i in range(80)])
+    decision = decide(falling, falling, Position.flat(), CFG)
+    assert decision.rsi_value == 0.0
+    assert decision.confidence < 45

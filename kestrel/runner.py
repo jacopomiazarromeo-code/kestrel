@@ -66,86 +66,93 @@ class Runner:
         any_fetch_ok = False
 
         for symbol in self.cfg.market.symbols:
+            # One symbol's failure must not cost the other symbol its tick, so
+            # everything from the fetch to the dashboard update sits inside this
+            # try. MarketError is the routine, expected failure and its message
+            # names the exchange that refused; anything else is a bug, and is
+            # logged by TYPE only, because an exception message from a network
+            # library can embed a URL and a URL can embed a credential.
             try:
                 one_h = self.feed.fetch(symbol, self.cfg.strategy.entry_timeframe, CANDLES_1H)
                 four_h = self.feed.fetch(symbol, self.cfg.strategy.regime_timeframe, CANDLES_4H)
                 live = self.feed.last_price(symbol)
+                any_fetch_ok = True
+
+                prior = self._position(symbol)
+
+                # A stop is checked against the live price on every tick, not only on
+                # a candle close. Slow to enter, fast to protect.
+                decision = decide(one_h, four_h, prior, self.cfg.strategy)
+
+                stop_broke = stop_breached(live, prior)
+                if stop_broke:
+                    # The live path overrides whatever the closed candle said. It books
+                    # the exit at the live price, and the resulting FLAT position means
+                    # the candle-close path cannot fire again for this position.
+                    decision = Decision(
+                        action="SELL",
+                        position=Position.flat(),
+                        regime=decision.regime,
+                        confidence=decision.confidence,
+                        price=live,
+                        rsi_value=decision.rsi_value,
+                        atr_value=decision.atr_value,
+                        reasons=[
+                            f"live price {live:,.2f} broke the stop {prior.stop_price:,.2f}"
+                        ],
+                    )
+
+                self.state.positions[symbol] = decision.position
+
+                # A change alert means the POSITION flipped, not merely that the word
+                # changed. BUY then HOLD is the same position two ticks running, and
+                # alerting on it would page the user for standing still.
+                previous = self.state.last_action.get(symbol)
+                flipped = decision.action in ("BUY", "SELL")
+                if flipped:
+                    # The ledger records what the bot DID, and is never gated on
+                    # whether the user was told about it. Gating it on the alert
+                    # cooldown dropped entire trades out of the P&L: a suppressed
+                    # BUY left the later SELL unmatched, and an unmatched SELL is
+                    # reported by summarise() as no trade at all.
+                    self._record(symbol, decision.action, decision.price,
+                                 decision.confidence, decision.regime, now)
+                    # A live stop breach is a risk control, not a routine signal: it
+                    # must never be swallowed by the change-alert cooldown, or a
+                    # cooldown that exists to stop alert spam would instead be hiding
+                    # an emergency exit.
+                    if stop_broke or self._cooldown_passed(symbol, now):
+                        self.notifier.send_text(
+                            format_change(symbol, previous or "STAY_OUT", decision))
+                    # The cooldown counts from the last real position change. Stamping
+                    # it on a tick where nothing flipped would start the silence from
+                    # an event that never happened, and on a fresh state file that
+                    # silence would swallow the first genuine signal.
+                    self.state.last_action_ts[symbol] = int(now.timestamp())
+                self.state.last_action[symbol] = decision.action
+
+                change_pct = _change_pct(one_h)
+                rows.append(ReportRow(
+                    symbol=symbol, action=decision.action, price=decision.price,
+                    change_pct=change_pct, regime=decision.regime,
+                    confidence=decision.confidence,
+                    stop=decision.position.stop_price,
+                ))
+                panels.append(Panel(
+                    symbol=symbol, candles=one_h, regime=decision.regime,
+                    action=decision.action.replace("_", " "), price=decision.price,
+                    change_pct=change_pct, stop=decision.position.stop_price,
+                    markers=_markers_for(symbol, one_h, read_entries(self.data.ledger_path)),
+                ))
+                self.data.update(symbol, one_h[-168:])
+                self.data.meta.setdefault("symbols", {})[symbol] = {
+                    "price": decision.price, "change_pct": change_pct,
+                    "regime": decision.regime, "confidence": decision.confidence,
+                }
             except MarketError as exc:
                 log.warning("market fetch failed for %s: %s", symbol, exc)
-                continue
-            any_fetch_ok = True
-
-            prior = self._position(symbol)
-
-            # A stop is checked against the live price on every tick, not only on
-            # a candle close. Slow to enter, fast to protect.
-            decision = decide(one_h, four_h, prior, self.cfg.strategy)
-
-            stop_broke = stop_breached(live, prior)
-            if stop_broke:
-                # The live path overrides whatever the closed candle said. It books
-                # the exit at the live price, and the resulting FLAT position means
-                # the candle-close path cannot fire again for this position.
-                decision = Decision(
-                    action="SELL",
-                    position=Position.flat(),
-                    regime=decision.regime,
-                    confidence=decision.confidence,
-                    price=live,
-                    rsi_value=decision.rsi_value,
-                    atr_value=decision.atr_value,
-                    reasons=[
-                        f"live price {live:,.2f} broke the stop {prior.stop_price:,.2f}"
-                    ],
-                )
-
-            self.state.positions[symbol] = decision.position
-
-            # A change alert means the POSITION flipped, not merely that the word
-            # changed. BUY then HOLD is the same position two ticks running, and
-            # alerting on it would page the user for standing still.
-            previous = self.state.last_action.get(symbol)
-            flipped = decision.action in ("BUY", "SELL")
-            if flipped:
-                # The ledger records what the bot DID, and is never gated on
-                # whether the user was told about it. Gating it on the alert
-                # cooldown dropped entire trades out of the P&L: a suppressed
-                # BUY left the later SELL unmatched, and an unmatched SELL is
-                # reported by summarise() as no trade at all.
-                self._record(symbol, decision.action, decision.price,
-                             decision.confidence, decision.regime, now)
-                # A live stop breach is a risk control, not a routine signal: it
-                # must never be swallowed by the change-alert cooldown, or a
-                # cooldown that exists to stop alert spam would instead be hiding
-                # an emergency exit.
-                if stop_broke or self._cooldown_passed(symbol, now):
-                    self.notifier.send_text(
-                        format_change(symbol, previous or "STAY_OUT", decision))
-                # The cooldown counts from the last real position change. Stamping
-                # it on a tick where nothing flipped would start the silence from
-                # an event that never happened, and on a fresh state file that
-                # silence would swallow the first genuine signal.
-                self.state.last_action_ts[symbol] = int(now.timestamp())
-            self.state.last_action[symbol] = decision.action
-
-            change_pct = _change_pct(one_h)
-            rows.append(ReportRow(
-                symbol=symbol, action=decision.action, price=decision.price,
-                change_pct=change_pct, regime=decision.regime,
-                confidence=decision.confidence,
-                stop=decision.position.stop_price,
-            ))
-            panels.append(Panel(
-                symbol=symbol, candles=one_h, regime=decision.regime,
-                action=decision.action.replace("_", " "), price=decision.price,
-                change_pct=change_pct, stop=decision.position.stop_price,
-                markers=_markers_for(symbol, one_h, read_entries(self.data.ledger_path)),
-            ))
-            self.data.update(symbol, one_h[-168:])
-            self.data.meta.setdefault("symbols", {})[symbol] = {
-                "price": decision.price, "change_pct": change_pct,
-                "regime": decision.regime, "confidence": decision.confidence,
-            }
+            except Exception as exc:
+                log.warning("tick failed for %s: %s", symbol, type(exc).__name__)
 
         if any_fetch_ok:
             self.state.last_fetch_ok_ts = int(now.timestamp())

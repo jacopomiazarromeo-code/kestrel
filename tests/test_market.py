@@ -86,3 +86,29 @@ def test_last_price_is_the_newest_close_including_the_forming_candle(monkeypatch
     feed = MarketFeed(CFG, exchange_factory=factory_for({"kraken": FakeExchange(rows)}))
     monkeypatch.setattr("kestrel.market.time.sleep", lambda s: None)
     assert feed.last_price("BTC/USD") == rows[-1][4]
+
+def test_the_live_stop_timeframe_is_one_of_the_required_ones():
+    """last_price polls it on every tick for the stop check, so an exchange
+    that cannot serve it breaks the risk control, not merely a chart."""
+    from kestrel.config import StrategyCfg
+    from kestrel.market import LIVE_TIMEFRAME, required_timeframes
+
+    cfg = StrategyCfg("4h", 50, 200, "1h", 20, 50, 14, 75.0, 14, 1.5, 0.25)
+    assert required_timeframes(cfg) == ["1h", "4h", LIVE_TIMEFRAME]
+
+def test_last_price_asks_for_the_timeframe_that_is_validated(monkeypatch):
+    """The constant is what ties the poll and the startup check together, so
+    the two cannot drift apart."""
+    from kestrel.market import LIVE_TIMEFRAME
+
+    asked = []
+
+    class Recorder(FakeExchange):
+        def fetch_ohlcv(self, symbol, timeframe, limit=None):
+            asked.append(timeframe)
+            return super().fetch_ohlcv(symbol, timeframe, limit)
+
+    feed = MarketFeed(CFG, exchange_factory=factory_for({"kraken": Recorder()}))
+    monkeypatch.setattr("kestrel.market.time.sleep", lambda s: None)
+    feed.last_price("BTC/USD")
+    assert asked == [LIVE_TIMEFRAME]

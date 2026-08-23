@@ -107,3 +107,22 @@ def test_symlink_escaping_web_dir_is_refused(tmp_path):
         assert exc.value.code == 404
     finally:
         server.shutdown()
+
+def request(port, path, host):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                 headers={"Host": host})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return r.status, r.read().decode()
+
+def test_a_request_arriving_under_another_hostname_is_refused(running):
+    """DNS rebinding: any website can resolve its own name to 127.0.0.1 and
+    then read this API from the browser, because the socket cannot tell that
+    request from a local one. The Host header still names that site."""
+    for path in ("/api/state", "/api/ledger", "/"):
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            request(running, path, host="rebind.example.com")
+        assert exc.value.code == 403, path
+
+def test_both_loopback_hostnames_are_accepted(running):
+    for host in (f"localhost:{running}", f"127.0.0.1:{running}", "localhost"):
+        assert request(running, "/api/state", host=host)[0] == 200, host

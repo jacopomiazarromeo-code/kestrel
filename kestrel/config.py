@@ -104,6 +104,14 @@ def load_config(root: Path) -> Config:
             f"schedule.timezone is missing or unknown: {s.get('timezone')!r}"
         ) from exc
 
+    schedule = _build(ScheduleCfg, s, "schedule")
+    if schedule.tick_minutes < 1:
+        raise ConfigError(
+            f"schedule.tick_minutes must be at least 1, not {schedule.tick_minutes}. "
+            "A zero or negative tick makes the loop spin without pausing and "
+            "hammers the exchange."
+        )
+
     strategy = _build(StrategyCfg, st, "strategy")
     if strategy.regime_fast >= strategy.regime_slow:
         raise ConfigError("strategy.regime_fast must be smaller than strategy.regime_slow")
@@ -126,7 +134,7 @@ def load_config(root: Path) -> Config:
 
     return Config(
         market=_build(MarketCfg, m, "market"),
-        schedule=_build(ScheduleCfg, s, "schedule"),
+        schedule=schedule,
         strategy=strategy,
         alerts=_build(AlertsCfg, a, "alerts"),
         telegram_token=token,

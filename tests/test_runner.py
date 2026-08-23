@@ -267,3 +267,37 @@ def test_a_flip_after_the_cooldown_elapses_is_announced_again(tmp_path):
     alerts = [t for t, _ in notifier.texts if "⚡" in t]
     assert len(alerts) == 2
     assert "SELL" in alerts[1]
+
+def test_a_bug_on_one_symbol_does_not_cost_the_other_symbol_its_tick(tmp_path, caplog):
+    """Only MarketError was caught per symbol, so anything else took the whole
+    tick down and the healthy symbol was never evaluated."""
+    import logging
+    from dataclasses import replace as replace_field
+
+    class HalfBrokenFeed(FakeFeed):
+        def fetch(self, symbol, timeframe, limit):
+            if symbol == "BOOM/USD":
+                raise ZeroDivisionError("secret-looking detail from a library")
+            return super().fetch(symbol, timeframe, limit)
+        def last_price(self, symbol):
+            if symbol == "BOOM/USD":
+                raise ZeroDivisionError("secret-looking detail from a library")
+            return super().last_price(symbol)
+
+    cfg = replace_field(make_cfg(tmp_path),
+                        market=MarketCfg("kraken", "bitstamp", ["BOOM/USD", "BTC/USD"]))
+    feed = HalfBrokenFeed(candles(DIP_THEN_RALLY), candles(RISING))
+    data = DashboardData(state_path=tmp_path / "state.json",
+                         ledger_path=tmp_path / "ledger.jsonl")
+    runner = Runner(cfg, feed, FakeNotifier(), data,
+                    now_fn=lambda: datetime(2026, 8, 22, 11, 0, tzinfo=NY))
+
+    with caplog.at_level(logging.WARNING):
+        runner.tick()
+
+    positions = load_state(tmp_path / "state.json").positions
+    assert positions["BTC/USD"].state == "LONG"
+    assert "BOOM/USD" not in positions
+    assert "ZeroDivisionError" in caplog.text
+    # The type only: an exception message from a network library can carry a URL.
+    assert "secret-looking detail" not in caplog.text

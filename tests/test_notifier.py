@@ -108,3 +108,46 @@ def test_a_transport_failure_never_logs_the_bot_token(caplog, monkeypatch):
 
     assert FAKE_TOKEN not in caplog.text
     assert "ConnectionError" in caplog.text     # the type is still reported
+
+def test_the_overflow_message_carries_only_what_the_caption_dropped(tmp_path):
+    """Re-sending the whole caption made the user read the first 1024
+    characters twice."""
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    t = FakeTransport()
+    caption = "A" * (CAPTION_LIMIT - 3) + "B" * 40
+    Notifier("tok", "42", transport=t).send_photo(png, caption)
+
+    photo, message = t.sent
+    assert photo[1]["caption"] == "A" * (CAPTION_LIMIT - 3) + "..."
+    assert message[1]["text"] == "B" * 40
+
+def test_an_overflow_longer_than_a_message_is_chunked(tmp_path):
+    """A caption long enough to overflow can be longer than Telegram's own
+    4096 character ceiling, which would have failed the whole send."""
+    from kestrel.notifier import TEXT_LIMIT
+
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    t = FakeTransport()
+    caption = "A" * (CAPTION_LIMIT - 3) + "B" * (TEXT_LIMIT + 10)
+    Notifier("tok", "42", transport=t).send_photo(png, caption)
+
+    methods = [row[0] for row in t.sent]
+    assert methods == ["sendPhoto", "sendMessage", "sendMessage"]
+    for row in t.sent[1:]:
+        assert len(row[1]["text"]) <= TEXT_LIMIT
+
+def test_a_chunk_boundary_prefers_the_end_of_a_line():
+    """The caption is HTML, so a cut inside a tag would be rejected outright."""
+    from kestrel.notifier import _chunks
+
+    text = "<b>one</b>\n<b>two</b>\n<b>three</b>"
+    assert _chunks(text, 14) == ["<b>one</b>", "<b>two</b>", "<b>three</b>"]
+
+def test_a_caption_that_fits_is_sent_as_one_photo(tmp_path):
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    t = FakeTransport()
+    Notifier("tok", "42", transport=t).send_photo(png, "short")
+    assert [row[0] for row in t.sent] == ["sendPhoto"]

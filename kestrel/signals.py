@@ -111,8 +111,14 @@ def decide(
 
     fast_series = ema(closes, cfg.entry_fast)
     slow_series = ema(closes, cfg.entry_slow)
-    rsi_value = _last(rsi(closes, cfg.rsi_period)) or 50.0
-    atr_value = _last(atr(highs, lows, closes, cfg.atr_period)) or 0.0
+    # `or 50.0` would rewrite a genuine RSI of 0.0, the most oversold reading
+    # there is, into the middle of _confidence's 45 to 70 band and hand the
+    # decision 15 points exactly when the market is at its worst. Only a missing
+    # value gets the neutral default.
+    last_rsi = _last(rsi(closes, cfg.rsi_period))
+    rsi_value = 50.0 if last_rsi is None else last_rsi
+    last_atr = _last(atr(highs, lows, closes, cfg.atr_period))
+    atr_value = 0.0 if last_atr is None else last_atr
     atr_pct = (atr_value / close * 100.0) if close else 0.0
 
     fast_now, slow_now = fast_series[-1], slow_series[-1]

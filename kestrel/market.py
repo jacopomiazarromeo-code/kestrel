@@ -7,12 +7,24 @@ from __future__ import annotations
 import logging
 import time
 
-from kestrel.config import MarketCfg
+from kestrel.config import MarketCfg, StrategyCfg
 from kestrel.signals import Candle
 
 log = logging.getLogger(__name__)
 
 BACKOFF_SECONDS = (2, 8, 30)
+LIVE_TIMEFRAME = "1m"     # what last_price() polls for the live stop check
+
+
+def required_timeframes(cfg: StrategyCfg) -> list[str]:
+    """Every timeframe the bot will ask an exchange for while it runs.
+
+    The live stop check polls LIVE_TIMEFRAME on every single tick, so an
+    exchange that cannot serve it breaks the risk control rather than merely a
+    chart. Leaving it out of the startup validation meant that failure arrived
+    hours later, in the one moment the stop was needed.
+    """
+    return [cfg.entry_timeframe, cfg.regime_timeframe, LIVE_TIMEFRAME]
 
 
 class MarketError(Exception):
@@ -71,7 +83,7 @@ class MarketFeed:
 
     def last_price(self, symbol: str) -> float:
         """The newest close, forming candle included. Used for live stop checks."""
-        rows = self._raw(symbol, "1m", 2)
+        rows = self._raw(symbol, LIVE_TIMEFRAME, 2)
         return float(rows[-1][4])
 
 

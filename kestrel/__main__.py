@@ -37,13 +37,11 @@ def _build(root: Path):
 
 
 def cmd_run(root: Path) -> int:
-    from kestrel.market import check_timeframes
+    from kestrel.market import check_timeframes, required_timeframes
     from kestrel.server import serve
 
     cfg, runner, data = _build(root)
-    check_timeframes(
-        cfg.market, [cfg.strategy.entry_timeframe, cfg.strategy.regime_timeframe]
-    )
+    check_timeframes(cfg.market, required_timeframes(cfg.strategy))
     serve(data, cfg.alerts.port, root / "web")
     runner.run_forever()
     return 0
