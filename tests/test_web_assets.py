@@ -49,3 +49,21 @@ def test_no_fake_data_generator_survived_the_port():
 
 def test_polling_pauses_when_the_tab_is_hidden():
     assert "visibilitychange" in (WEB / "kestrel.js").read_text()
+
+def test_charts_have_a_table_fallback():
+    js = (WEB / "kestrel.js").read_text()
+    assert "buildTable" in js
+    assert "<table" in js
+
+def test_table_toggle_is_a_real_button_with_a_label():
+    js = (WEB / "kestrel.js").read_text()
+    assert "<button" in js
+    assert "aria-expanded" in js
+
+def test_crosshair_is_keyboard_reachable_not_hover_only():
+    js = (WEB / "kestrel.js").read_text()
+    assert "keydown" in js
+    assert "ArrowLeft" in js and "ArrowRight" in js
+
+def test_focus_is_visible():
+    assert ":focus-visible" in (WEB / "kestrel.css").read_text()

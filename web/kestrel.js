@@ -75,6 +75,51 @@
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${opts.symbol}, ${opts.regime} regime, hourly candles with EMA 20 and EMA 50">${s}</svg>`;
   }
 
+  const fmtNum = (v) => v.toLocaleString("en-US",
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // The accessible twin of the chart. A chart nobody can read with a screen
+  // reader is decoration, so every panel ships this alongside the SVG.
+  function buildTable(candles) {
+    const rows = candles.slice(-48).reverse().map((c) =>
+      `<tr><td>${fmtTime(c.ts)}</td><td class="n">${fmtNum(c.open)}</td>` +
+      `<td class="n">${fmtNum(c.high)}</td><td class="n">${fmtNum(c.low)}</td>` +
+      `<td class="n">${fmtNum(c.close)}</td></tr>`).join("");
+    return `<table class="ohlc"><caption>Last 48 hourly candles</caption>
+      <thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead>
+      <tbody>${rows}</tbody></table>`;
+  }
+
+  // Crosshair readout. Pointer moves it; arrow keys move it too, because a
+  // tooltip that only answers to a mouse is not reachable for everyone.
+  function attachCrosshair(box, candles) {
+    const svg = box.querySelector("svg");
+    const readout = box.querySelector(".readout-tip");
+    if (!svg || !candles.length) return;
+    let index = candles.length - 1;
+
+    function show(i) {
+      index = Math.max(0, Math.min(candles.length - 1, i));
+      const c = candles[index];
+      readout.textContent =
+        `${fmtTime(c.ts)}  O ${fmtNum(c.open)}  H ${fmtNum(c.high)}  ` +
+        `L ${fmtNum(c.low)}  C ${fmtNum(c.close)}`;
+    }
+
+    svg.addEventListener("pointermove", (event) => {
+      const box2 = svg.getBoundingClientRect();
+      const ratio = (event.clientX - box2.left) / box2.width;
+      show(Math.round(ratio * candles.length));
+    });
+    svg.addEventListener("pointerleave", () => show(candles.length - 1));
+    svg.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") { show(index - 1); event.preventDefault(); }
+      if (event.key === "ArrowRight") { show(index + 1); event.preventDefault(); }
+    });
+    svg.setAttribute("tabindex", "0");
+    show(index);
+  }
+
   function lane(symbol, info, candles) {
     const action = (info.last_action || "STAY_OUT").replace("_", " ");
     const inPos = info.position.state === "LONG" ? 1 : 0;
@@ -98,8 +143,14 @@
         <div class="meta"><span>regime <b>${extra.regime || "unknown"}</b></span>${stopLine}</div>
         <div class="conf"><span class="ticks">${ticks}</span><span class="n">${conf}</span></div>
       </div>
-      <div class="chart">${drawChart(candles, {
-        symbol: symbol, regime: extra.regime, stop: info.position.stop_price })}</div>
+      <div class="chart">
+        ${drawChart(candles, { symbol: symbol, regime: extra.regime,
+                               stop: info.position.stop_price })}
+        <div class="readout-tip" aria-live="off"></div>
+        <button class="tabletoggle" aria-expanded="false"
+                data-symbol="${symbol}">Show data table</button>
+        <div class="tablewrap" hidden>${buildTable(candles)}</div>
+      </div>
     </div>`;
   }
 
@@ -137,14 +188,29 @@
     const staleBanner = state.meta.stale
       ? '<p class="banner">No fresh market data for over 2 hours. These numbers are old.</p>'
       : "";
-    const blocks = await Promise.all(symbols.map(async (symbol) => {
+    const laneCandles = [];
+    const blocks = await Promise.all(symbols.map(async (symbol, i) => {
       let candles = [];
       try {
         candles = (await getJSON("/api/candles?symbol=" + encodeURIComponent(symbol))).candles;
       } catch (err) { /* a lane with no candles still shows its readout */ }
+      laneCandles[i] = candles;
       return lane(symbol, state.symbols[symbol], candles);
     }));
     lanes.innerHTML = staleBanner + blocks.join("");
+
+    document.querySelectorAll(".lane").forEach((laneEl, i) => {
+      attachCrosshair(laneEl.querySelector(".chart"), laneCandles[i] || []);
+    });
+    document.querySelectorAll(".tabletoggle").forEach((button) => {
+      button.addEventListener("click", () => {
+        const wrap = button.nextElementSibling;
+        const open = !wrap.hidden;
+        wrap.hidden = open;
+        button.setAttribute("aria-expanded", String(!open));
+        button.textContent = open ? "Show data table" : "Hide data table";
+      });
+    });
 
     try {
       const ledger = await getJSON("/api/ledger");
@@ -168,5 +234,5 @@
     () => (document.hidden ? stop() : start()));
   start();
 
-  window.KESTREL = { render: render, drawChart: drawChart };
+  window.KESTREL = { render: render, drawChart: drawChart, buildTable: buildTable };
 })();
