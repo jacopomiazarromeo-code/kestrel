@@ -106,19 +106,27 @@ class Runner:
             # alerting on it would page the user for standing still.
             previous = self.state.last_action.get(symbol)
             flipped = decision.action in ("BUY", "SELL")
-            # A live stop breach is a risk control, not a routine signal: it must
-            # never be swallowed by the change-alert cooldown, or a cooldown that
-            # exists to stop alert spam would instead be hiding an emergency exit.
-            if flipped and (stop_broke or self._cooldown_passed(symbol, now)):
+            if flipped:
+                # The ledger records what the bot DID, and is never gated on
+                # whether the user was told about it. Gating it on the alert
+                # cooldown dropped entire trades out of the P&L: a suppressed
+                # BUY left the later SELL unmatched, and an unmatched SELL is
+                # reported by summarise() as no trade at all.
                 self._record(symbol, decision.action, decision.price,
                              decision.confidence, decision.regime, now)
-                self.notifier.send_text(
-                    format_change(symbol, previous or "STAY_OUT", decision))
+                # A live stop breach is a risk control, not a routine signal: it
+                # must never be swallowed by the change-alert cooldown, or a
+                # cooldown that exists to stop alert spam would instead be hiding
+                # an emergency exit.
+                if stop_broke or self._cooldown_passed(symbol, now):
+                    self.notifier.send_text(
+                        format_change(symbol, previous or "STAY_OUT", decision))
+                # The cooldown counts from the last real position change. Stamping
+                # it on a tick where nothing flipped would start the silence from
+                # an event that never happened, and on a fresh state file that
+                # silence would swallow the first genuine signal.
+                self.state.last_action_ts[symbol] = int(now.timestamp())
             self.state.last_action[symbol] = decision.action
-            self.state.last_action_ts[symbol] = (
-                int(now.timestamp()) if flipped
-                else self.state.last_action_ts.get(symbol, int(now.timestamp()))
-            )
 
             change_pct = _change_pct(one_h)
             rows.append(ReportRow(

@@ -174,3 +174,96 @@ def test_dashboard_data_is_updated_for_the_web_view(tmp_path):
     runner.tick()
     assert runner.data.candles["BTC/USD"]
     assert runner.data.meta["symbols"]["BTC/USD"]["regime"] in ("BULL", "BEAR", "NEUTRAL")
+
+# The 4h leg that flips the regime to BEAR on the next tick, which produces a
+# candle-close SELL. A candle-close SELL does not bypass the change cooldown
+# the way a live stop breach does, so it is the way to exercise suppression.
+FALLING_4H = [200 - i * 2 for i in range(60)]
+
+def test_a_cooldown_suppressed_flip_is_still_written_to_the_ledger(tmp_path):
+    """The ledger records what the bot did. The cooldown only decides whether
+    the user is paged about it. Gating the ledger write on the alert cooldown
+    dropped whole round trips out of the only P&L the user ever sees."""
+    feed = FakeFeed(candles(DIP_THEN_RALLY), candles(RISING))
+    cfg = make_cfg(tmp_path)
+    notifier = FakeNotifier()
+    data = DashboardData(state_path=tmp_path / "state.json",
+                         ledger_path=tmp_path / "ledger.jsonl")
+    clock = [datetime(2026, 8, 22, 11, 0, tzinfo=NY)]
+    runner = Runner(cfg, feed, notifier, data, now_fn=lambda: clock[0])
+    runner.tick()                                        # BUY at 76
+
+    feed.four_h = candles(FALLING_4H)                    # regime turns BEAR
+    clock[0] = datetime(2026, 8, 22, 11, 15, tzinfo=NY)  # inside the 60 min cooldown
+    runner.tick()                                        # SELL, alert suppressed
+
+    from kestrel.ledger import read_entries, summarise
+    actions = [e["action"] for e in read_entries(tmp_path / "ledger.jsonl")]
+    assert actions == ["BUY", "SELL"], "the suppressed SELL never reached the ledger"
+    assert summarise(read_entries(tmp_path / "ledger.jsonl")).trades == 1
+    # The cooldown still did its job: only the BUY was announced.
+    assert len([t for t, _ in notifier.texts if "⚡" in t]) == 1
+
+def test_a_cooldown_suppressed_flip_leaves_the_ledger_in_step_with_the_position(tmp_path):
+    """A suppressed SELL that never reached the ledger left the symbol open
+    forever, so the next BUY overwrote the entry price and erased the trade."""
+    feed = FakeFeed(candles(DIP_THEN_RALLY), candles(RISING))
+    cfg = make_cfg(tmp_path)
+    notifier = FakeNotifier()
+    data = DashboardData(state_path=tmp_path / "state.json",
+                         ledger_path=tmp_path / "ledger.jsonl")
+    clock = [datetime(2026, 8, 22, 11, 0, tzinfo=NY)]
+    runner = Runner(cfg, feed, notifier, data, now_fn=lambda: clock[0])
+    runner.tick()
+
+    feed.four_h = candles(FALLING_4H)
+    clock[0] = datetime(2026, 8, 22, 11, 15, tzinfo=NY)
+    runner.tick()
+
+    from kestrel.ledger import read_entries, summarise
+    summary = summarise(read_entries(tmp_path / "ledger.jsonl"))
+    position = load_state(tmp_path / "state.json").positions["BTC/USD"]
+    assert position.state == "FLAT"
+    assert summary.open_symbols == [], "the ledger still thinks the position is open"
+
+def test_a_tick_that_changed_nothing_does_not_start_the_cooldown(tmp_path):
+    """Stamping last_action_ts on every tick started a 60 minute silence from
+    an event that never happened, so on a fresh state file the first genuine
+    signal was swallowed: no alert and an empty ledger."""
+    feed = FakeFeed(candles(RISING), candles(RISING))     # STAY_OUT, nothing flips
+    cfg = make_cfg(tmp_path)
+    notifier = FakeNotifier()
+    data = DashboardData(state_path=tmp_path / "state.json",
+                         ledger_path=tmp_path / "ledger.jsonl")
+    clock = [datetime(2026, 8, 22, 11, 0, tzinfo=NY)]
+    runner = Runner(cfg, feed, notifier, data, now_fn=lambda: clock[0])
+    runner.tick()
+    assert not [t for t, _ in notifier.texts if "⚡" in t]
+
+    feed.one_h = candles(DIP_THEN_RALLY)
+    clock[0] = datetime(2026, 8, 22, 11, 15, tzinfo=NY)   # 15 min later
+    runner.tick()
+
+    from kestrel.ledger import read_entries
+    assert [e["action"] for e in read_entries(tmp_path / "ledger.jsonl")] == ["BUY"]
+    assert len([t for t, _ in notifier.texts if "⚡" in t]) == 1
+
+def test_a_flip_after_the_cooldown_elapses_is_announced_again(tmp_path):
+    """The other direction of the cooldown guard: once the window has passed a
+    real position change must page the user, or the cooldown is a mute button."""
+    feed = FakeFeed(candles(DIP_THEN_RALLY), candles(RISING))
+    cfg = make_cfg(tmp_path)
+    notifier = FakeNotifier()
+    data = DashboardData(state_path=tmp_path / "state.json",
+                         ledger_path=tmp_path / "ledger.jsonl")
+    clock = [datetime(2026, 8, 22, 11, 0, tzinfo=NY)]
+    runner = Runner(cfg, feed, notifier, data, now_fn=lambda: clock[0])
+    runner.tick()                                         # BUY
+
+    feed.four_h = candles(FALLING_4H)
+    clock[0] = datetime(2026, 8, 22, 13, 0, tzinfo=NY)    # well past the cooldown
+    runner.tick()                                         # SELL, announced
+
+    alerts = [t for t, _ in notifier.texts if "⚡" in t]
+    assert len(alerts) == 2
+    assert "SELL" in alerts[1]
