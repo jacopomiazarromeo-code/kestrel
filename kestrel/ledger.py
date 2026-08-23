@@ -7,6 +7,7 @@ Real results would be worse, and every message that quotes these numbers says so
 from __future__ import annotations
 import json
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,11 @@ def append_entry(path: Path, entry: dict) -> None:
     with open(path, "a") as handle:
         handle.write(json.dumps(entry) + "\n")
         handle.flush()
+        # state.json is fsynced before its rename, so without the same here a
+        # power loss could leave the state saying LONG with no ledger row to
+        # match it, and an unmatched position is a trade that never appears in
+        # the P&L at all.
+        os.fsync(handle.fileno())
 
 
 def read_entries(path: Path) -> list[dict]:

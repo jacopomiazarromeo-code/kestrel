@@ -93,3 +93,30 @@ def test_summary_survives_a_null_line_in_the_file(tmp_path):
     s = summarise(read_entries(p))
     assert s.trades == 1
     assert s.total_pct == pytest.approx(10.0)
+
+def test_a_flat_round_trip_is_counted_as_a_loss_rather_than_vanishing():
+    """The win/loss boundary. Anything that is not a win is a loss, or a trade
+    that returned exactly zero would be in neither bucket and the wins plus
+    losses equals trades invariant would quietly break."""
+    rows = [entry(1, "BTC/USD", "BUY", 100.0), entry(2, "BTC/USD", "SELL", 100.0)]
+    s = summarise(rows)
+    assert s.trades == 1
+    assert s.wins == 0 and s.losses == 1
+    assert s.wins + s.losses == s.trades
+
+def test_an_appended_entry_is_flushed_to_disk(tmp_path, monkeypatch):
+    """A power loss between the ledger write and the next state save would
+    otherwise leave state.json saying LONG with no matching row, and a position
+    with no BUY behind it never appears in the P&L at all."""
+    import os
+
+    real_fsync = os.fsync
+    synced = []
+
+    def spy(fd):
+        synced.append(fd)
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy)
+    append_entry(tmp_path / "ledger.jsonl", entry(1, "BTC/USD", "BUY", 100.0))
+    assert synced, "the ledger row was left in the page cache"
