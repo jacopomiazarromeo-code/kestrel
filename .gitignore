@@ -5,3 +5,5 @@ logs/
 state.json
 ledger.jsonl
 .venv/
+
+.cache/
