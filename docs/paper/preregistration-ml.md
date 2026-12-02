@@ -149,4 +149,30 @@ rewritten. If a run crashes, it is fixed and rerun with the same settings.
 
 ## 13. Amendments
 
-(none)
+**Amendment 1, 2026-12-01, written while building the code, before any real
+price data was fetched or any model fitted.** These fill gaps the original left
+open or correct one imprecise sentence. None changes a hypothesis, the data, the
+period, the costs or the pass bar.
+
+1. *Selection and refit.* Hyperparameters are chosen by log-loss on the
+   validation slice using the first seed only; the winner is then refit on the
+   full training window and its probabilities are averaged over the five seeds
+   (logistic regression is deterministic and uses one).
+2. *Fixed settings not stated before.* Boosting uses subsample 0.8; the MLP uses
+   300 iterations at most and is not tuned for convergence (non-convergence
+   warnings are counted and reported); logistic regression uses L2 with lbfgs.
+3. *Dropped rows.* Training rows with any NaN feature (the first 199 bars) or no
+   next-bar return (the last bar) are dropped. Test bars without a complete
+   feature row are not traded.
+4. *Section 7.4 wording.* A circular shift of a position series keeps time in
+   market exactly and the number of trades to within one (a shift can split or
+   join a position at the wrap-around), not "exactly".
+5. *Deflated Sharpe inputs.* The variance of Sharpe ratios across trials is the
+   sample variance of the per-period net Sharpe of the 12 reported strategies;
+   skewness and kurtosis come from each strategy's own net returns. The strict
+   variant sets N to the sum of grid sizes over the 12 strategies.
+6. *Kestrel baseline.* Replayed at hourly cadence with indicator windows bounded
+   to the last 1,000 hourly and 300 4h candles (linear cost; EMA seeding differs
+   slightly from a full-history replay), 0.2% round-trip cost, annualised with
+   8,760 periods a year. Context only.
+7. *Annualisation.* 4h strategies use 2,190 periods a year; risk-free rate 0.

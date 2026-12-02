@@ -7,3 +7,6 @@ ledger.jsonl
 .venv/
 
 .cache/
+
+# frozen price data: hashes are committed, raw files are not (vendor terms)
+data/crypto/*.json
