@@ -10,3 +10,6 @@ ledger.jsonl
 
 # frozen price data: hashes are committed, raw files are not (vendor terms)
 data/crypto/*.json
+
+.DS_Store
+results_run.log

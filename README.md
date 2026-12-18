@@ -44,3 +44,44 @@ run for two weeks and look at it again.
 The dashboard is on loopback only, at the port set by `alerts.port` in
 `config.toml` (`http://127.0.0.1:8765` unless you change it). It is not
 reachable from any other machine.
+
+## Research: do ML models beat simple rules?
+
+This repository also holds a pre-registered study of three machine-learning models
+on 4-hour BTC and ETH bars, 2018 to 2026. None of the 12 strategies passed the bar
+fixed in advance.
+
+| What | Where |
+|---|---|
+| Paper | [docs/paper/ml-trading-draft.md](docs/paper/ml-trading-draft.md) |
+| Pre-registration | [docs/paper/preregistration-ml.md](docs/paper/preregistration-ml.md) |
+| Results | [results/ml/results.md](results/ml/results.md), with full detail in [results.json](results/ml/results.json) |
+| Code | `kestrel/research/`, tests in `tests/research/` |
+| Data hashes | [data/crypto/MANIFEST.sha256](data/crypto/MANIFEST.sha256) |
+
+The study was run on Python 3.14. To check the code, run the tests:
+
+```bash
+.venv/bin/python -m pytest tests/research
+```
+
+The raw Bitstamp files are not included. To download them again:
+
+```bash
+.venv/bin/python scripts/fetch_crypto.py
+```
+
+This rewrites the manifest with the hashes of your download. Run
+`git diff data/crypto/MANIFEST.sha256` afterwards: no output means your files are
+identical to the ones used in the paper. If Bitstamp has revised its history they
+will differ, and so may the results.
+
+Then run the study, which overwrites the files in `results/ml/`:
+
+```bash
+.venv/bin/python scripts/run_ml_study.py
+```
+
+## License
+
+[MIT](LICENSE).

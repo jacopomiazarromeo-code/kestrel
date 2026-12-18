@@ -1,7 +1,7 @@
-ccxt
-matplotlib
-numpy
-requests
-pytest
+ccxt==4.5.75
+matplotlib==3.11.1
+numpy==2.5.2
+requests==2.34.2
+pytest==9.1.1
 scikit-learn==1.9.1
 scipy==1.18.1
