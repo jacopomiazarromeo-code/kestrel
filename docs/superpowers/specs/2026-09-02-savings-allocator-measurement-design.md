@@ -199,7 +199,7 @@ cause of a result it had to throw away.
   is a question about a ratio, so the ratio has to be a parameter rather than an
   assumption.
 - **Taxable sales are counted and reported as a first-class metric.** Italian tax
-  is not modelled - IBKR is not a sostituto d'imposta for an Italian resident, so
+  is not modelled - IBKR is not a withholding agent for an Italian resident, so
   gains are self-declared, and modelling that reliably is out of scope. Counting
   the events that create the liability is not, and reporting sales per year keeps
   the real cost visible instead of hidden behind a metric that ignores it.
