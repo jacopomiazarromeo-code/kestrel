@@ -1,15 +1,14 @@
 # Next steps: ML trading paper
 
-Updated 2026-12-18. The paper in `ml-trading-draft.md` is complete except for
-the repository link in section 9.
+Updated 2026-12-18. The paper in `ml-trading-draft.md` is complete.
 
 ## Before submitting
 
 1. **Author's statement:** done, approved by the author (2026-12-18). Keep the
    spreadsheet it mentions, and be ready to explain the walk-forward test, the pass
    bar and the Deflated Sharpe logic on a whiteboard.
-2. **Make the repository public, then add its link** (section 9). Ready as of
-   2026-12-18: MIT license, pinned requirements, README section, pattern scan of the
+2. **Repository link:** done; the repository is public and linked in section 9.
+   It has an MIT license, pinned requirements, README section, a pattern scan of the
    full history (no keys found), and all tests passing in a fresh install.
 3. **Read the sources you cite.** Done, per the author (2026-12-18). The table below
    lists what Claude checked separately.

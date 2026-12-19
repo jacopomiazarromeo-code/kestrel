@@ -457,8 +457,8 @@ contains the script that downloads them and the SHA-256 hashes of the frozen cop
 If Bitstamp revises its history, a new download may not match those hashes.
 
 **Code availability.** The protocol, code, tests and results are in the project
-repository at the commits listed in section 4. The results tables are produced by
-`python scripts/run_ml_study.py`. **[Add the link once the repository is public.]**
+repository, https://github.com/jacopomiazarromeo-code/kestrel, at the commits listed
+in section 4. The results tables are produced by `python scripts/run_ml_study.py`.
 
 ## References
 
